@@ -1,15 +1,18 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Check,
   Copy,
   ExternalLink,
   FileText,
+  Loader2,
   Mail,
   MessageSquare,
   RotateCcw,
+  Save,
   Settings,
 } from 'lucide-react';
+import { apiErrorMessage, maternityApi } from '../../api/client';
 import { buildMailComposeUrl, openInNewTab } from '../../utils/outlook';
 import {
   MESSAGE_TYPES,
@@ -88,23 +91,87 @@ function MessageTypePicker({ value, onChange }) {
   );
 }
 
-const buildAllMessages = (record, settings) =>
-  Object.fromEntries(MESSAGE_TYPES.map((t) => [t.key, buildMaternityMessage(t.key, record, settings)]));
+/*
+ * Notes ("הערות") editor for the full-details message. The message is rebuilt
+ * from the template on every keystroke, so notes appear in it immediately
+ * (and disappear when cleared). Notes can be saved back to the record.
+ */
+function NotesField({ value, onChange, dirty, saving, onSave, messageEdited }) {
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <label htmlFor="mat-actions-notes" className="text-xs font-medium text-gray-600">
+          הערות <span className="font-normal text-gray-400">(מתווספות להודעה אוטומטית כשאינן ריקות)</span>
+        </label>
+        {dirty && (
+          <button
+            type="button"
+            onClick={onSave}
+            disabled={saving}
+            className="flex items-center gap-1 text-xs font-medium text-pink-600 hover:underline disabled:opacity-50"
+          >
+            {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+            שמירת ההערות ברשומה
+          </button>
+        )}
+      </div>
+      <textarea
+        id="mat-actions-notes"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        rows={2}
+        placeholder="הערות חופשיות..."
+        className={`${inputClass} resize-y`}
+      />
+      {messageEdited && (
+        <p className="text-[11px] text-amber-700">
+          ההודעה נערכה ידנית ולכן שינויים בהערות לא מתעדכנים בה – לחצו "איפוס" כדי לבנות אותה מחדש.
+        </p>
+      )}
+    </div>
+  );
+}
 
 /* Per-employee workflow: update email (initial / full) to fixed recipients + Teams announcement */
-export default function MaternityActionsModal({ record, settings, onClose, onOpenSettings }) {
+export default function MaternityActionsModal({ record, settings, onClose, onOpenSettings, onRecordUpdated }) {
   const [messageType, setMessageType] = useState(MESSAGE_TYPES[0].key);
-  // Edits are kept per message type, so switching back and forth doesn't lose them
-  const [messages, setMessages] = useState(() => buildAllMessages(record, settings));
+  const [notes, setNotes] = useState(record.notes ?? '');
+  const [savingNotes, setSavingNotes] = useState(false);
+  // Messages are generated live from the record + current notes; a type only
+  // gets an entry here once its text is edited by hand (kept per type, so
+  // switching back and forth doesn't lose edits)
+  const [overrides, setOverrides] = useState({});
   const [teamsText, setTeamsText] = useState(() => buildTeamsAnnouncement(record, settings));
 
-  const { subject, body } = messages[messageType];
+  const liveRecord = useMemo(() => ({ ...record, notes }), [record, notes]);
+  const fresh = buildMaternityMessage(messageType, liveRecord, settings);
+  const { subject, body } = overrides[messageType] ?? fresh;
+  const edited = Boolean(overrides[messageType]) && (fresh.subject !== subject || fresh.body !== body);
+
   const setField = (field) => (e) =>
-    setMessages((prev) => ({ ...prev, [messageType]: { ...prev[messageType], [field]: e.target.value } }));
+    setOverrides((prev) => ({
+      ...prev,
+      [messageType]: { ...(prev[messageType] ?? fresh), [field]: e.target.value },
+    }));
   const resetMessage = () =>
-    setMessages((prev) => ({ ...prev, [messageType]: buildMaternityMessage(messageType, record, settings) }));
-  const fresh = buildMaternityMessage(messageType, record, settings);
-  const edited = fresh.subject !== subject || fresh.body !== body;
+    setOverrides((prev) => {
+      const next = { ...prev };
+      delete next[messageType];
+      return next;
+    });
+
+  const notesDirty = notes.trim() !== (record.notes ?? '').trim();
+  const saveNotes = async () => {
+    setSavingNotes(true);
+    try {
+      const { data } = await maternityApi.update(record.id, { notes: notes.trim() });
+      onRecordUpdated?.(data);
+    } catch (err) {
+      alert(apiErrorMessage(err, 'שגיאה בשמירת ההערות'));
+    } finally {
+      setSavingNotes(false);
+    }
+  };
 
   const recipients = settings?.notify_recipients ?? [];
   const teamsUrl = settings?.teams_channel_url;
@@ -133,6 +200,17 @@ export default function MaternityActionsModal({ record, settings, onClose, onOpe
           subtitle="נפתח כטיוטה ב-Outlook – שום דבר לא נשלח עד שתלחצו 'שלח'"
         >
           <MessageTypePicker value={messageType} onChange={setMessageType} />
+
+          {messageType === 'full' && (
+            <NotesField
+              value={notes}
+              onChange={setNotes}
+              dirty={notesDirty}
+              saving={savingNotes}
+              onSave={saveNotes}
+              messageEdited={edited}
+            />
+          )}
 
           {recipients.length ? (
             <div className="flex flex-wrap items-center gap-1.5">

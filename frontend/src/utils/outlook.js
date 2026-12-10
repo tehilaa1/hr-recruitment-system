@@ -9,7 +9,7 @@
  * VITE_OUTLOOK_BASE_URL in frontend/.env to switch.
  */
 import { formatIsoDate } from '../constants/maternityColumns';
-import { localDateTimeToUtc, returnFollowupDate } from './dates';
+import { localDateTimeToUtc, nextCallReminderDate, returnFollowupDate } from './dates';
 
 const OUTLOOK_BASE_URL =
   import.meta.env.VITE_OUTLOOK_BASE_URL || 'https://outlook.office.com';
@@ -77,6 +77,10 @@ export function buildInterviewInviteUrl(candidate, job) {
   return `${OUTLOOK_BASE_URL}/calendar/0/deeplink/compose?${query}`;
 }
 
+/* Time slot of the maternity reminders, in the user's own time zone */
+const REMINDER_START = '10:00';
+const REMINDER_END = '10:30';
+
 /*
  * Calendar reminder to call an employee on maternity leave about her return.
  * Scheduled 13 weeks after the birth (moved back to Thursday if that is a
@@ -105,8 +109,35 @@ export function buildMaternityReminderUrl(record) {
   });
 }
 
-const REMINDER_START = '10:00';
-const REMINDER_END = '10:30';
+/*
+ * "Call her" follow-up after updating a maternity record. Defaults to the next
+ * workday from today (see nextCallReminderDate in utils/dates.js for the rule),
+ * 10:00–10:30 in the user's own time zone. Pass `date` to override.
+ * `record` may be unsaved form state, so the event reflects what's on screen.
+ */
+export function buildMaternityCallReminderUrl(record, date = nextCallReminderDate()) {
+  if (!date) return '';
+  const name = record?.name?.trim() || '';
+  const notes = record?.notes?.trim();
+
+  const body = [
+    `תזכורת: להתקשר ל${name || 'עובדת'} (חופשת לידה) לעדכון ומעקב.`,
+    '',
+    `שם: ${name || '—'}`,
+    `טלפון: ${record?.phone?.trim() || '—'}`,
+    `תאריך לידה: ${formatIsoDate(record?.birth_date) || '—'}`,
+    `תאריך חזרה משוער: ${formatIsoDate(record?.expected_return_date) || '—'}`,
+    `עודכן בנוכחות: ${record?.attendance_updated ? 'כן' : 'לא'}`,
+    ...(notes ? ['', `הערות: ${notes}`] : []),
+  ].join('\n');
+
+  return buildCalendarEventUrl({
+    subject: `שיחת מעקב עם יולדת${name ? ` - ${name}` : ''}`,
+    body,
+    start: localDateTimeToUtc(date, REMINDER_START),
+    end: localDateTimeToUtc(date, REMINDER_END),
+  });
+}
 
 /*
  * New-event form with a fixed date/time already filled in.
@@ -130,4 +161,31 @@ export function buildCalendarEventUrl({ subject, body, start, end, location }) {
 
 export function openInNewTab(url) {
   window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+/*
+ * Browsers block window.open() that isn't directly inside a click, so a tab
+ * opened only after an `await` (e.g. after saving) would be blocked. Open an
+ * empty tab synchronously in the click handler, then point it at the URL
+ * once it's known — or close it if the action failed.
+ */
+export function openPendingTab() {
+  const w = window.open('', '_blank');
+  if (w) {
+    w.opener = null;
+    try {
+      w.document.write('<p dir="rtl" style="font-family:sans-serif;padding:2rem">פותח את Outlook…</p>');
+    } catch {
+      /* ignore: purely cosmetic */
+    }
+  }
+  return {
+    go(url) {
+      if (w && !w.closed) w.location.href = url;
+      else openInNewTab(url);
+    },
+    cancel() {
+      if (w && !w.closed) w.close();
+    },
+  };
 }

@@ -63,3 +63,36 @@ export const returnFollowupDate = (birthIso) => {
   const target = addDaysIso(birthIso, RETURN_FOLLOWUP_DAYS);
   return target ? toIsraeliWorkday(target) : '';
 };
+
+/* Today's date in the *browser's* local time zone as "YYYY-MM-DD"
+   (not toISOString(), which is UTC and can be a day off around midnight) */
+export function localTodayIso() {
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/*
+ * "Call her" follow-up reminder: the next day, skipping days the reminder may
+ * not land on. Adjust CALL_REMINDER_SKIP_DAYS to change the rule
+ * (0 = Sunday … 6 = Saturday). With the Israeli weekend [5, 6]:
+ *   Sun→Mon, Mon→Tue, Tue→Wed, Wed→Thu, Thu→Sun, Fri→Sun, Sat→Sun.
+ * Add 4 to also move Thursday reminders to Sunday.
+ */
+export const CALL_REMINDER_SKIP_DAYS = [5, 6];
+
+export function nextCallReminderDate(fromIso = localTodayIso()) {
+  let target = addDaysIso(fromIso, 1);
+  // Bounded loop: a misconfigured list that skips every day can't hang the page
+  for (let i = 0; target && i < 7 && CALL_REMINDER_SKIP_DAYS.includes(weekdayOfIso(target)); i++) {
+    target = addDaysIso(target, 1);
+  }
+  return target;
+}
+
+/* "2026-12-13" -> "יום ראשון" (weekday name in Hebrew; '' for an invalid date) */
+export function hebrewWeekday(iso) {
+  const day = weekdayOfIso(iso);
+  if (day === null) return '';
+  return ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'].map((d) => `יום ${d}`)[day];
+}

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Wand2 } from 'lucide-react';
+import { CalendarPlus, Wand2 } from 'lucide-react';
 import { apiErrorMessage, maternityApi } from '../../api/client';
 import {
   MATERNITY_COLUMNS,
@@ -7,7 +7,8 @@ import {
   formatIsoDate,
   toMaternityPayload,
 } from '../../constants/maternityColumns';
-import { expectedReturnDate } from '../../utils/dates';
+import { expectedReturnDate, hebrewWeekday, localTodayIso, nextCallReminderDate, weekdayOfIso } from '../../utils/dates';
+import { buildMaternityCallReminderUrl, openPendingTab } from '../../utils/outlook';
 import Modal, { inputClass, primaryButtonClass, secondaryButtonClass } from '../Modal';
 
 function FieldInput({ field, value, onChange, autoFocus }) {
@@ -111,6 +112,49 @@ function AutoReturnDate({ birthDate, value, onFill }) {
   );
 }
 
+/*
+ * "תזמון באאוטלוק": after saving, open a pre-filled Outlook event to call her.
+ * Date defaults to the next workday (nextCallReminderDate) and can be changed.
+ */
+function CallReminderOption({ enabled, onToggle, date, onDate }) {
+  const weekend = [5, 6].includes(weekdayOfIso(date));
+  return (
+    <div className="sm:col-span-2 rounded-xl border border-violet-200 bg-violet-50/50 px-4 py-3 space-y-2">
+      <label className="flex items-center gap-2 text-sm font-medium text-violet-800 cursor-pointer">
+        <input
+          type="checkbox"
+          checked={enabled}
+          onChange={(e) => onToggle(e.target.checked)}
+          className="h-4 w-4 accent-violet-600"
+        />
+        <CalendarPlus className="h-4 w-4" />
+        תזמון שיחת מעקב ב-Outlook לאחר השמירה
+      </label>
+      {enabled && (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-gray-600 pr-6">
+          <span>תאריך:</span>
+          <input
+            type="date"
+            value={date}
+            min={localTodayIso()}
+            onChange={(e) => onDate(e.target.value)}
+            className="border border-gray-200 rounded-lg px-2 py-1 text-xs bg-white"
+          />
+          <span className="font-medium">{hebrewWeekday(date)}, 10:00–10:30</span>
+          {date === nextCallReminderDate() ? (
+            <span className="text-gray-400">(ברירת מחדל: מחר; חמישי–שבת עוברים ליום ראשון)</span>
+          ) : (
+            <button type="button" onClick={() => onDate(nextCallReminderDate())} className="text-violet-600 hover:underline">
+              איפוס לברירת המחדל
+            </button>
+          )}
+          {weekend && <span className="text-amber-700">שימו לב: התאריך שנבחר חל בסוף השבוע</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Label({ field }) {
   return (
     <label htmlFor={`mat-${field.key}`} className="block text-sm font-medium text-gray-700 mb-1.5">
@@ -126,6 +170,8 @@ export default function MaternityFormModal({ record, onClose, onSaved }) {
   const [form, setForm] = useState(() => ({ ...emptyMaternityRecord(), ...(record ?? {}) }));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [remind, setRemind] = useState(false);
+  const [reminderDate, setReminderDate] = useState(() => nextCallReminderDate());
 
   const set = (key, value) => setForm((p) => ({ ...p, [key]: value }));
 
@@ -143,16 +189,28 @@ export default function MaternityFormModal({ record, onClose, onSaved }) {
       setError('תאריך החזרה המשוער לא יכול להיות לפני תאריך הלידה');
       return;
     }
+    if (remind && !reminderDate) {
+      setError('יש לבחור תאריך לתזכורת ב-Outlook');
+      return;
+    }
+    if (remind && reminderDate < localTodayIso()) {
+      setError('תאריך התזכורת ב-Outlook כבר עבר');
+      return;
+    }
     setError('');
     setSaving(true);
+    // Opened now, while still inside the click, so the popup blocker allows it
+    const outlookTab = remind ? openPendingTab() : null;
     try {
       const payload = toMaternityPayload(form);
       const { data } = isEdit
         ? await maternityApi.update(record.id, payload)
         : await maternityApi.create(payload);
+      outlookTab?.go(buildMaternityCallReminderUrl({ ...form, ...data }, reminderDate));
       onSaved(data, isEdit);
       onClose();
     } catch (err) {
+      outlookTab?.cancel();
       setError(apiErrorMessage(err, 'שגיאה בשמירה. נסה שנית.'));
     } finally {
       setSaving(false);
@@ -170,7 +228,9 @@ export default function MaternityFormModal({ record, onClose, onSaved }) {
             ביטול
           </button>
           <button type="button" onClick={handleSubmit} disabled={saving} className={primaryButtonClass}>
-            {saving ? 'שומר...' : isEdit ? 'שמירת שינויים' : 'הוספה לטבלה'}
+            {saving
+              ? 'שומר...'
+              : `${isEdit ? 'שמירת שינויים' : 'הוספה לטבלה'}${remind ? ' ותזמון ב-Outlook' : ''}`}
           </button>
         </>
       }
@@ -205,6 +265,13 @@ export default function MaternityFormModal({ record, onClose, onSaved }) {
             </div>
           )
         )}
+
+        <CallReminderOption
+          enabled={remind}
+          onToggle={setRemind}
+          date={reminderDate}
+          onDate={setReminderDate}
+        />
 
         {error && (
           <p className="sm:col-span-2 text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
