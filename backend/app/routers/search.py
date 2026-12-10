@@ -7,10 +7,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi import status as http_status
 
 from app.dependencies import get_firestore_service
-from app.models.candidate import CandidateProfile
+from app.models.candidate import CandidateProfile, ReferralReward
 from app.services.candidate_search_service import (
     find_person,
     list_people,
+    list_referral_rewards,
     list_referrers,
     search_candidates,
 )
@@ -42,6 +43,18 @@ async def referrer_suggestions(user: AuthUser, db: DB):
         asyncio.to_thread(db.list_pool_candidates, user.tenant_id),
     )
     return list_referrers(candidates + pool)
+
+
+@router.get("/referral-rewards", response_model=list[ReferralReward])
+async def referral_rewards(user: AuthUser, db: DB):
+    """Hired candidates referred by an employee, with the referrer's reward status
+    ("טופל" / "לטיפול"). Shared by the Candidates and Jobs pages; the status is
+    stored on the application itself, so both always show the same value."""
+    candidates, jobs = await asyncio.gather(
+        asyncio.to_thread(db.list_all_candidates, user.tenant_id),
+        asyncio.to_thread(db.list_jobs, user.tenant_id),
+    )
+    return list_referral_rewards(candidates, {j["id"]: j for j in jobs})
 
 
 @router.get("/search", response_model=list[CandidateProfile])

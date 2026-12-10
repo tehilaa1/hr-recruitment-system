@@ -135,6 +135,8 @@ export const searchApi = {
   person: (recordId) => http.get(`/api/candidates/by-record/${recordId}`),
   /* Referrer names used so far, most used first (autocomplete) */
   referrers: () => http.get('/api/candidates/referrers'),
+  /* Hired candidates with a referrer + the referrer's reward status, pending first */
+  referralRewards: () => http.get('/api/candidates/referral-rewards'),
   /* Global search across all jobs; returns merged person profiles */
   candidates: (q, { signal } = {}) =>
     http.get('/api/candidates/search', { params: { q }, signal }),
@@ -231,6 +233,12 @@ export const candidatesApi = {
   setCompleted: (jobId, candidateId, isCompleted) =>
     http.patch(`/api/jobs/${jobId}/candidates/${candidateId}/complete`, {
       is_completed: isCompleted,
+    }),
+
+  /* "חבר מביא חבר" reward for a hired candidate: true = טופל, false = לטיפול */
+  setReferralReward: (jobId, candidateId, paid) =>
+    http.patch(`/api/jobs/${jobId}/candidates/${candidateId}/referral-reward`, {
+      referral_reward_paid: paid,
     }),
 
   remove: (jobId, candidateId) =>

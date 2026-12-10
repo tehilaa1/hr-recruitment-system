@@ -5,7 +5,7 @@ from collections import Counter
 from datetime import datetime, timezone
 from typing import Any
 
-from app.models.candidate import DEFAULT_STATUS
+from app.models.candidate import DEFAULT_STATUS, HIRED_STATUS
 from app.services.cv_file_service import cv_info
 from app.services.dedup_service import normalize_email, normalize_phone
 
@@ -261,3 +261,42 @@ def _build_profile(records: list[dict], jobs_by_id: dict[str, dict]) -> dict:
 
 def _referrer(record: dict) -> str:
     return re.sub(r"\s+", " ", str(record.get("referred_by") or "")).strip()
+
+
+def list_referral_rewards(candidates: list[dict], jobs_by_id: dict[str, dict]) -> list[dict]:
+    """Hired applications that have a referrer ("חבר מביא חבר"), one row per hire.
+
+    Rows needing handling (reward not paid) come first, then the most recent hire.
+    A referrer with several hires gets several rows; the UI groups them by name.
+    Applications without a referrer, or not hired, are left out.
+    """
+    rows = []
+    for r in candidates:
+        if r.get("recruitment_status") != HIRED_STATUS:
+            continue
+        referrer = _referrer(r)
+        if not referrer:
+            continue
+        job = jobs_by_id.get(r.get("job_id") or "")
+        hired_at = r.get("hired_at") if isinstance(r.get("hired_at"), datetime) else None
+        applied_at = r.get("created_at") if isinstance(r.get("created_at"), datetime) else None
+        paid_at = r.get("referral_reward_paid_at")
+        rows.append(
+            {
+                "candidate_id": r["id"],
+                "job_id": r.get("job_id") or "",
+                "job_title": (job or {}).get("job_title") or ("ללא כותרת" if job else "משרה שנמחקה"),
+                "job_exists": job is not None,
+                "candidate_name": " ".join(
+                    str(r.get(f) or "").strip() for f in ("full_name", "family_name") if r.get(f)
+                ).strip(),
+                "referred_by": referrer,
+                "hired_at": hired_at,
+                "applied_at": applied_at,
+                "reward_paid": bool(r.get("referral_reward_paid")),
+                "reward_paid_at": paid_at if isinstance(paid_at, datetime) else None,
+            }
+        )
+    rows.sort(key=lambda row: row["hired_at"] or row["applied_at"] or _EPOCH, reverse=True)
+    rows.sort(key=lambda row: row["reward_paid"])  # stable: pending first, newest within each
+    return rows
