@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import datetime, timezone
 from typing import Annotated, Optional
 
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile
@@ -10,6 +11,7 @@ from fastapi import status as http_status
 from app.dependencies import get_firestore_service, get_gemini_service
 from app.models.candidate import (
     DEFAULT_STATUS,
+    HIRED_STATUS,
     REFERRER_MAX_LENGTH,
     AssignFromPoolRequest,
     CandidateCompletionUpdate,
@@ -18,6 +20,7 @@ from app.models.candidate import (
     CandidateStatusUpdate,
     CandidateUpdate,
     CandidateUploadResult,
+    ReferralRewardUpdate,
     clean_referrer,
 )
 from app.security import AuthUser, CurrentUser
@@ -99,6 +102,8 @@ async def create_candidate(job_id: str, payload: CandidateCreate, user: AuthUser
     """Add a candidate without a CV file (same duplicate check as uploads)."""
     await _assert_job(job_id, user, db)
     data = {**payload.model_dump(), "is_completed": False, "file_name": ""}
+    if data["recruitment_status"] == HIRED_STATUS:
+        data["hired_at"] = _now()
     return await _create_unless_duplicate(job_id, data, user, db)
 
 
@@ -192,6 +197,7 @@ async def update_candidate(
         raise HTTPException(
             http_status.HTTP_422_UNPROCESSABLE_ENTITY, "No fields to update"
         )
+    update_data = await _with_hire_date(update_data, job_id, candidate_id, user, db)
     result = await asyncio.to_thread(
         db.update_candidate, user.tenant_id, job_id, candidate_id, update_data
     )
@@ -203,12 +209,11 @@ async def update_candidate(
 async def update_candidate_status(
     job_id: str, candidate_id: str, payload: CandidateStatusUpdate, user: AuthUser, db: DB
 ):
+    update_data = await _with_hire_date(
+        {"recruitment_status": payload.recruitment_status}, job_id, candidate_id, user, db
+    )
     result = await asyncio.to_thread(
-        db.update_candidate,
-        user.tenant_id,
-        job_id,
-        candidate_id,
-        {"recruitment_status": payload.recruitment_status},
+        db.update_candidate, user.tenant_id, job_id, candidate_id, update_data
     )
     _assert_candidate(result, candidate_id)
     return result
@@ -225,6 +230,34 @@ async def update_candidate_completion(
         job_id,
         candidate_id,
         {"is_completed": payload.is_completed},
+    )
+    _assert_candidate(result, candidate_id)
+    return result
+
+
+@router.patch("/{candidate_id}/referral-reward", response_model=CandidateResponse)
+async def update_referral_reward(
+    job_id: str, candidate_id: str, payload: ReferralRewardUpdate, user: AuthUser, db: DB
+):
+    """Mark the referrer's "חבר מביא חבר" reward for this hire as טופל (True) or לטיפול (False).
+
+    Only for a hired candidate with a referrer. The flag lives on the application,
+    so the Candidates and Jobs pages (both read /api/candidates/referral-rewards)
+    always agree.
+    """
+    current = await asyncio.to_thread(db.get_candidate, user.tenant_id, job_id, candidate_id)
+    _assert_candidate(current, candidate_id)
+    if current.get("recruitment_status") != HIRED_STATUS:
+        raise HTTPException(http_status.HTTP_409_CONFLICT, "המועמד/ת לא מסומן/ת כגויס/ה")
+    if not clean_referrer(current.get("referred_by") or ""):
+        raise HTTPException(http_status.HTTP_409_CONFLICT, "לא מוגדר חבר מהחברה שהביא את המועמד/ת")
+    paid = payload.referral_reward_paid
+    result = await asyncio.to_thread(
+        db.update_candidate,
+        user.tenant_id,
+        job_id,
+        candidate_id,
+        {"referral_reward_paid": paid, "referral_reward_paid_at": _now() if paid else None},
     )
     _assert_candidate(result, candidate_id)
     return result
@@ -276,6 +309,26 @@ async def _assert_job(job_id: str, user: CurrentUser, db: FirestoreService) -> N
     job = await asyncio.to_thread(db.get_job, user.tenant_id, job_id)
     if job is None:
         raise HTTPException(http_status.HTTP_404_NOT_FOUND, f"Job {job_id!r} not found")
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+async def _with_hire_date(
+    update: dict, job_id: str, candidate_id: str, user: CurrentUser, db: FirestoreService
+) -> dict:
+    """Keep hired_at in step with the status: stamped when a candidate becomes
+    "גויס/ה", kept while they stay hired, cleared when the status moves away."""
+    status = update.get("recruitment_status")
+    if status is None:
+        return update
+    if status != HIRED_STATUS:
+        return {**update, "hired_at": None}
+    current = await asyncio.to_thread(db.get_candidate, user.tenant_id, job_id, candidate_id)
+    if current and current.get("recruitment_status") == HIRED_STATUS:
+        return update  # already hired: keep the original date (None for older hires)
+    return {**update, "hired_at": _now()}
 
 
 def _assert_candidate(candidate, candidate_id: str) -> None:

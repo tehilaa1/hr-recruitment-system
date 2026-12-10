@@ -20,6 +20,8 @@ VALID_STATUSES: tuple[str, ...] = (
 )
 
 DEFAULT_STATUS = VALID_STATUSES[0]
+HIRED_STATUS = "גויס/ה"
+assert HIRED_STATUS in VALID_STATUSES
 
 # Literal[...] built from the tuple above, so validation can't drift from it
 RecruitmentStatus = Literal[VALID_STATUSES]  # type: ignore[valid-type]
@@ -104,6 +106,12 @@ class CandidateCompletionUpdate(BaseModel):
     is_completed: bool
 
 
+class ReferralRewardUpdate(BaseModel):
+    """"חבר מביא חבר" reward for a hired candidate: True = טופל (the referrer got it)."""
+
+    referral_reward_paid: bool
+
+
 class CandidateUpdate(BaseModel):
     full_name: Optional[str] = None
     family_name: Optional[str] = None
@@ -140,8 +148,31 @@ class CandidateResponse(CandidateBase):
     # None: no stored file (manual entry, or uploaded before CV files were kept)
     cv_file: Optional[CvFileInfo] = None
     created_at: datetime
+    # Set when the status changes to HIRED_STATUS (None for older hires / not hired)
+    hired_at: Optional[datetime] = None
+    # Referral reward for the referrer (meaningful only when hired + referred_by)
+    referral_reward_paid: bool = False
+    referral_reward_paid_at: Optional[datetime] = None
 
     _cv = field_validator("cv_file", mode="before")(_public_cv)
+
+
+class ReferralReward(BaseModel):
+    """A hired candidate who was referred by an employee, with the referrer's reward status."""
+
+    candidate_id: str
+    job_id: str
+    job_title: str
+    job_exists: bool = True
+    candidate_name: str = ""
+    referred_by: str
+    recruitment_status: str = HIRED_STATUS
+    # When the status became "גויס/ה"; None for hires made before this was recorded
+    hired_at: Optional[datetime] = None
+    # Application date (fallback context when hired_at is unknown)
+    applied_at: Optional[datetime] = None
+    reward_paid: bool = False
+    reward_paid_at: Optional[datetime] = None
 
 
 class CandidateApplication(BaseModel):

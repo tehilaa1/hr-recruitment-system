@@ -4,6 +4,7 @@ import { jobsApi } from '../api/client';
 import CreateJobModal from '../components/CreateJobModal';
 import JobCard from '../components/JobCard';
 import Navbar from '../components/Navbar';
+import ReferralRewardsButton from '../components/ReferralRewards';
 
 /* ── Stat card ── */
 function StatCard({ title, value, icon: Icon, colorClass }) {
@@ -126,13 +127,16 @@ export default function JobsDashboard() {
             <h1 className="text-2xl font-bold text-gray-900">משרות פתוחות</h1>
             <p className="text-sm text-gray-400 mt-1">ניהול תהליכי גיוס ומועמדים</p>
           </div>
-          <button
-            onClick={() => setShowModal(true)}
-            className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2.5 rounded-xl font-semibold text-sm transition-colors shadow-sm"
-          >
-            <Plus className="h-4 w-4" />
-            משרה חדשה
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <ReferralRewardsButton />
+            <button
+              onClick={() => setShowModal(true)}
+              className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2.5 rounded-xl font-semibold text-sm transition-colors shadow-sm"
+            >
+              <Plus className="h-4 w-4" />
+              משרה חדשה
+            </button>
+          </div>
         </div>
 
         {/* Stats */}

@@ -15,6 +15,7 @@ import { apiErrorMessage, candidatesApi, jobsApi, searchApi, talentPoolApi } fro
 import CandidateFormModal from '../components/CandidateFormModal';
 import CandidateProfileModal from '../components/CandidateProfileModal';
 import Navbar from '../components/Navbar';
+import ReferralRewardsButton from '../components/ReferralRewards';
 import { ReferrerCell } from '../components/ReferrerInput';
 import StatusBadge from '../components/StatusBadge';
 import UploadBox from '../components/UploadBox';
@@ -284,11 +285,14 @@ export default function Candidates() {
               </p>
             </div>
           </div>
-          {!loading && !error && (
-            <p className="text-sm text-gray-500 tabular-nums">
-              {people.length} מועמדים · {stats.inPool} במאגר · {stats.applications} מועמדויות
-            </p>
-          )}
+          <div className="flex flex-wrap items-center gap-3">
+            {!loading && !error && (
+              <p className="text-sm text-gray-500 tabular-nums">
+                {people.length} מועמדים · {stats.inPool} במאגר · {stats.applications} מועמדויות
+              </p>
+            )}
+            <ReferralRewardsButton />
+          </div>
         </div>
 
         <AddCandidatesPanel jobs={jobs} onAdded={() => load({ silent: true })} />
