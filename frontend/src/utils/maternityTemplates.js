@@ -123,11 +123,46 @@ export function renderTemplate(template, record) {
 export const effectiveTemplate = (settings, key) =>
   settings?.templates?.[key]?.trim() ? settings.templates[key] : DEFAULT_TEMPLATES[key];
 
+const NOTES_PLACEHOLDER = '{notes}';
+const OTHER_PLACEHOLDER_RE = /\{\w+\}/;
+
+/*
+ * Notes ("הערות") are optional, so they appear in the full-details message only
+ * when filled in:
+ *   - empty notes  -> a line whose only placeholder is {notes} (e.g. "הערות: {notes}")
+ *                     is dropped; on a line with other placeholders too, only
+ *                     {notes} itself is removed, so e.g. "{name} {notes}" keeps the name
+ *   - filled notes -> rendered where {notes} is; a custom template without
+ *                     {notes} gets them appended as a "הערות:" section
+ */
+export function withNotesHandling(template, record, { appendIfMissing = false } = {}) {
+  const text = String(template ?? '');
+  const hasNotes = Boolean(record?.notes && String(record.notes).trim());
+  if (!hasNotes) {
+    const lines = text.split('\n');
+    const kept = lines.flatMap((line) => {
+      if (!line.includes(NOTES_PLACEHOLDER)) return [line];
+      const rest = line.split(NOTES_PLACEHOLDER).join('');
+      return OTHER_PLACEHOLDER_RE.test(rest) ? [rest.trimEnd()] : [];
+    });
+    if (kept.length === lines.length) return kept.join('\n');
+    return kept.join('\n').replace(/\n{3,}/g, '\n\n'); // don't leave a double gap where the line was
+  }
+  if (appendIfMissing && !text.includes(NOTES_PLACEHOLDER)) {
+    return `${text.trimEnd()}\n\nהערות: ${NOTES_PLACEHOLDER}`;
+  }
+  return text;
+}
+
 /* Email for one of MESSAGE_TYPES ("initial" | "full") */
 export function buildMaternityMessage(type, record, settings) {
+  const notesOpts = { appendIfMissing: type === 'full' };
   return {
-    subject: renderTemplate(effectiveTemplate(settings, `${type}_subject`), record),
-    body: renderTemplate(effectiveTemplate(settings, `${type}_body`), record),
+    subject: renderTemplate(withNotesHandling(effectiveTemplate(settings, `${type}_subject`), record), record),
+    body: renderTemplate(
+      withNotesHandling(effectiveTemplate(settings, `${type}_body`), record, notesOpts),
+      record
+    ),
   };
 }
 

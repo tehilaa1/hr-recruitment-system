@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Baby,
+  BellRing,
   CalendarClock,
   CalendarPlus,
   ClipboardX,
@@ -13,6 +14,7 @@ import {
   Send,
   Settings,
   Trash2,
+  X,
 } from 'lucide-react';
 import { apiErrorMessage, maternityApi, saveDownload } from '../api/client';
 import CompleteToggle from '../components/CompleteToggle';
@@ -21,17 +23,41 @@ import MaternityActionsModal from '../components/maternity/MaternityActionsModal
 import MaternityFormModal from '../components/maternity/MaternityFormModal';
 import MaternitySettingsModal from '../components/maternity/MaternitySettingsModal';
 import { MATERNITY_COLUMNS, formatIsoDate } from '../constants/maternityColumns';
-import { returnFollowupDate } from '../utils/dates';
+import { addDaysIso, localTodayIso, returnFollowupDate } from '../utils/dates';
 import { buildMaternityReminderUrl, openInNewTab } from '../utils/outlook';
 
 const RETURN_SOON_DAYS = 30;
 
-const todayIso = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD, local time
-const addDaysIso = (days) => {
-  const d = new Date();
-  d.setDate(d.getDate() + days);
-  return d.toLocaleDateString('en-CA');
-};
+/*
+ * Quick filters. Dates are compared as local "YYYY-MM-DD" strings, so
+ * today / tomorrow / +30 days never shift because of UTC offsets.
+ * Only open records count: employees who already returned are done.
+ */
+const isOpen = (r) => !r.is_completed;
+const returnsBetween = (r, from, to) =>
+  Boolean(r.expected_return_date) && r.expected_return_date.slice(0, 10) >= from && r.expected_return_date.slice(0, 10) <= to;
+
+const QUICK_FILTERS = [
+  {
+    key: 'notUpdated',
+    label: 'טרם עודכנו בנוכחות',
+    icon: ClipboardX,
+    match: (r) => isOpen(r) && !r.attendance_updated,
+    activeClass: 'bg-amber-500 border-amber-500 text-white',
+    idleClass: 'border-amber-200 text-amber-700 hover:bg-amber-50',
+  },
+  {
+    key: 'returningSoon',
+    label: `חוזרות ב-${RETURN_SOON_DAYS} הימים הקרובים`,
+    icon: CalendarClock,
+    match: (r, today) => isOpen(r) && returnsBetween(r, today, addDaysIso(today, RETURN_SOON_DAYS)),
+    // Soonest return first
+    sort: (a, b) => a.expected_return_date.localeCompare(b.expected_return_date),
+    activeClass: 'bg-emerald-600 border-emerald-600 text-white',
+    idleClass: 'border-emerald-200 text-emerald-700 hover:bg-emerald-50',
+  },
+];
+const quickFilterByKey = Object.fromEntries(QUICK_FILTERS.map((f) => [f.key, f]));
 
 const Empty = () => <span className="text-gray-300">—</span>;
 
@@ -63,9 +89,94 @@ function ReminderButton({ record }) {
   );
 }
 
-function StatCard({ title, value, icon: Icon, colorClass }) {
+/* Banner: who is expected back today / tomorrow. Hidden when nobody is. */
+function ReturnsBanner({ today, tomorrow, onSelect }) {
+  if (!today.length && !tomorrow.length) return null;
+  const groups = [
+    { key: 'today', title: 'חוזרות היום', list: today, chip: 'bg-white border-emerald-300 text-emerald-800' },
+    { key: 'tomorrow', title: 'חוזרות מחר', list: tomorrow, chip: 'bg-white border-sky-300 text-sky-800' },
+  ].filter((g) => g.list.length);
+
   return (
-    <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 flex items-center gap-4">
+    <div role="status" className="bg-gradient-to-l from-emerald-50 to-sky-50 border border-emerald-200 rounded-2xl p-4 sm:p-5">
+      <div className="flex items-center gap-2 mb-3">
+        <div className="rounded-xl p-2 bg-emerald-100 text-emerald-600">
+          <BellRing className="h-5 w-5" />
+        </div>
+        <h2 className="text-sm font-bold text-gray-900">
+          חוזרות היום או מחר
+          <span className="mr-1 font-normal text-gray-500">({today.length + tomorrow.length})</span>
+        </h2>
+      </div>
+      <div className="space-y-2.5">
+        {groups.map((g) => (
+          <div key={g.key} className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-semibold text-gray-600 min-w-[80px]">
+              {g.title} · {formatIsoDate(g.list[0].expected_return_date)}
+            </span>
+            {g.list.map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                onClick={() => onSelect(r)}
+                title="פתיחת הרשומה לעריכה"
+                className={`flex items-center gap-1.5 border rounded-full px-3 py-1 text-xs font-medium hover:shadow-sm transition-shadow ${g.chip}`}
+              >
+                <span className="font-semibold">{r.name || 'ללא שם'}</span>
+                {r.phone && (
+                  <span dir="ltr" className="font-mono text-[11px] opacity-70">
+                    {r.phone}
+                  </span>
+                )}
+                {!r.attendance_updated && (
+                  <span className="text-[10px] bg-amber-100 text-amber-700 rounded-full px-1.5">טרם עודכנה בנוכחות</span>
+                )}
+              </button>
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* Quick-filter chip with a count badge; clicking the active one clears it */
+function QuickFilterChip({ filter, count, active, onClick }) {
+  const Icon = filter.icon;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={`flex items-center gap-1.5 border rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
+        active ? filter.activeClass : filter.idleClass
+      }`}
+    >
+      <Icon className="h-3.5 w-3.5" />
+      {filter.label}
+      <span
+        className={`min-w-[20px] rounded-full px-1.5 text-[11px] font-bold ${
+          active ? 'bg-white/25' : 'bg-gray-100 text-gray-600'
+        }`}
+      >
+        {count}
+      </span>
+      {active && <X className="h-3 w-3" />}
+    </button>
+  );
+}
+
+function StatCard({ title, value, icon: Icon, colorClass, onClick, active }) {
+  const Tag = onClick ? 'button' : 'div';
+  return (
+    <Tag
+      type={onClick ? 'button' : undefined}
+      onClick={onClick}
+      aria-pressed={onClick ? active : undefined}
+      className={`bg-white rounded-2xl border shadow-sm p-5 flex items-center gap-4 text-right transition-colors ${
+        active ? 'border-pink-300 ring-1 ring-pink-200' : 'border-gray-100'
+      } ${onClick ? 'hover:border-gray-200 cursor-pointer' : ''}`}
+    >
       <div className={`rounded-xl p-3 ${colorClass}`}>
         <Icon className="h-5 w-5" />
       </div>
@@ -73,7 +184,7 @@ function StatCard({ title, value, icon: Icon, colorClass }) {
         <p className="text-xs text-gray-500 font-medium">{title}</p>
         <p className="text-2xl font-bold text-gray-900 leading-tight">{value}</p>
       </div>
-    </div>
+    </Tag>
   );
 }
 
@@ -160,11 +271,14 @@ export default function MaternityLeave() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [filter, setFilter] = useState('');
+  const [quickFilter, setQuickFilter] = useState(null); // null = all, else a QUICK_FILTERS key
   const [togglingId, setTogglingId] = useState(null);
   const [exporting, setExporting] = useState(false);
 
   const [formRecord, setFormRecord] = useState(undefined); // undefined = closed, null = new
-  const [actionsRecord, setActionsRecord] = useState(null);
+  const [actionsId, setActionsId] = useState(null);
+  // Looked up live, so changes saved elsewhere (e.g. notes) show up in the open modal
+  const actionsRecord = actionsId ? records.find((r) => r.id === actionsId) ?? null : null;
   const [settingsTab, setSettingsTab] = useState(null); // null = closed, else the tab to open
 
   const fetchAll = async () => {
@@ -228,32 +342,44 @@ export default function MaternityLeave() {
     }
   };
 
+  const today = localTodayIso();
+
   const filtered = useMemo(() => {
     const q = filter.trim().toLowerCase();
-    const matching = q
+    const quick = quickFilterByKey[quickFilter];
+    let matching = q
       ? records.filter((r) =>
           [r.name, r.phone, r.company_email, r.notes].some((v) => String(v || '').toLowerCase().includes(q))
         )
       : records;
+    if (quick) {
+      matching = matching.filter((r) => quick.match(r, today));
+      if (quick.sort) matching = [...matching].sort(quick.sort);
+    }
     return activeFirst(matching);
-  }, [records, filter]);
+  }, [records, filter, quickFilter, today]);
 
   const completedCount = useMemo(() => filtered.filter((r) => r.is_completed).length, [filtered]);
 
   /* Stats count only open records: employees who already returned are done */
   const stats = useMemo(() => {
-    const today = todayIso();
-    const soon = addDaysIso(RETURN_SOON_DAYS);
-    const active = records.filter((r) => !r.is_completed);
+    const active = records.filter(isOpen);
+    const counts = Object.fromEntries(
+      QUICK_FILTERS.map((f) => [f.key, records.filter((r) => f.match(r, today)).length])
+    );
+    return { total: active.length, returned: records.length - active.length, ...counts };
+  }, [records, today]);
+
+  const returns = useMemo(() => {
+    const tomorrow = addDaysIso(today, 1);
+    const active = records.filter(isOpen);
     return {
-      total: active.length,
-      returned: records.length - active.length,
-      notUpdated: active.filter((r) => !r.attendance_updated).length,
-      returningSoon: active.filter(
-        (r) => r.expected_return_date && r.expected_return_date >= today && r.expected_return_date <= soon
-      ).length,
+      today: active.filter((r) => returnsBetween(r, today, today)),
+      tomorrow: active.filter((r) => returnsBetween(r, tomorrow, tomorrow)),
     };
-  }, [records]);
+  }, [records, today]);
+
+  const toggleQuickFilter = (key) => setQuickFilter((cur) => (cur === key ? null : key));
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -293,6 +419,8 @@ export default function MaternityLeave() {
           </div>
         </div>
 
+        <ReturnsBanner today={returns.today} tomorrow={returns.tomorrow} onSelect={setFormRecord} />
+
         {/* Stats */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <StatCard title="בחופשת לידה" value={stats.total} icon={Baby} colorClass="bg-pink-50 text-pink-500" />
@@ -301,12 +429,16 @@ export default function MaternityLeave() {
             value={stats.notUpdated}
             icon={ClipboardX}
             colorClass="bg-amber-50 text-amber-500"
+            onClick={() => toggleQuickFilter('notUpdated')}
+            active={quickFilter === 'notUpdated'}
           />
           <StatCard
             title={`חוזרים/ות ב-${RETURN_SOON_DAYS} הימים הקרובים`}
             value={stats.returningSoon}
             icon={CalendarClock}
             colorClass="bg-emerald-50 text-emerald-500"
+            onClick={() => toggleQuickFilter('returningSoon')}
+            active={quickFilter === 'returningSoon'}
           />
         </div>
 
@@ -331,6 +463,30 @@ export default function MaternityLeave() {
             </div>
           </div>
 
+          {/* Quick filters */}
+          <div className="flex flex-wrap items-center gap-2 px-6 py-3 border-b border-gray-100 bg-gray-50/40">
+            <button
+              type="button"
+              onClick={() => setQuickFilter(null)}
+              aria-pressed={!quickFilter}
+              className={`border rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
+                !quickFilter ? 'bg-gray-800 border-gray-800 text-white' : 'border-gray-200 text-gray-600 hover:bg-gray-100'
+              }`}
+            >
+              הכל
+              <span className="mr-1.5 opacity-70">{records.length}</span>
+            </button>
+            {QUICK_FILTERS.map((f) => (
+              <QuickFilterChip
+                key={f.key}
+                filter={f}
+                count={stats[f.key]}
+                active={quickFilter === f.key}
+                onClick={() => toggleQuickFilter(f.key)}
+              />
+            ))}
+          </div>
+
           {loading ? (
             <div className="flex justify-center py-20">
               <Loader2 className="h-7 w-7 text-pink-500 animate-spin" />
@@ -351,6 +507,17 @@ export default function MaternityLeave() {
               <p className="text-gray-500 font-medium">
                 {records.length ? 'אין רשומות התואמות לסינון' : 'אין רשומות עדיין'}
               </p>
+              {records.length > 0 && (quickFilter || filter) && (
+                <button
+                  onClick={() => {
+                    setQuickFilter(null);
+                    setFilter('');
+                  }}
+                  className="text-sm text-pink-600 hover:underline"
+                >
+                  ניקוי הסינון והצגת כל הרשומות
+                </button>
+              )}
               {!records.length && (
                 <button onClick={() => setFormRecord(null)} className="text-sm text-pink-600 hover:underline">
                   הוספת הרשומה הראשונה
@@ -418,7 +585,7 @@ export default function MaternityLeave() {
                         <div className="flex items-center gap-1">
                           <ReminderButton record={r} />
                           <button
-                            onClick={() => setActionsRecord(r)}
+                            onClick={() => setActionsId(r.id)}
                             className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-pink-600 hover:bg-pink-700 text-white transition-colors"
                           >
                             <Send className="h-3.5 w-3.5" />
@@ -458,7 +625,8 @@ export default function MaternityLeave() {
           key={JSON.stringify(settings?.templates ?? null)}
           record={actionsRecord}
           settings={settings}
-          onClose={() => setActionsRecord(null)}
+          onClose={() => setActionsId(null)}
+          onRecordUpdated={(saved) => handleSaved(saved, true)}
           onOpenSettings={(tab) => setSettingsTab(typeof tab === 'string' ? tab : 'recipients')}
         />
       )}
