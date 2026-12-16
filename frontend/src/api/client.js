@@ -2,7 +2,7 @@ import axios from 'axios';
 import { signOut } from 'firebase/auth';
 import { auth } from '../firebase';
 
-const RENDER_API_URL = 'https://hr-backend-3zw8.onrender.com';
+const RENDER_API_URL = 'https://hr-recruitment-system-sj27.onrender.com';
 
 /* Resolve the backend URL (Vite inlines import.meta.env at build time).
    Production builds never use a localhost value, even if one was set in the
