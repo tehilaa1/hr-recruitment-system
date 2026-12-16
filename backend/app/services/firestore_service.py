@@ -636,6 +636,9 @@ class FirestoreService:
         for doc in self._owned_query(self._db.collection("settings"), owner_id).stream():
             doc.reference.delete()
             counts["settings"] += 1
+        from app.services.maintenance_store import MaintenanceStore  # imports this module
+
+        counts["maintenance"] = MaintenanceStore(self._db).delete_tenant(owner_id)
         return counts
 
     def tenant_has_data(self, owner_id: str) -> bool:

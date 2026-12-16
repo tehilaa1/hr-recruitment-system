@@ -1,4 +1,4 @@
-import { Baby, Briefcase, Users, Wallet } from 'lucide-react';
+import { Baby, Briefcase, Users, Wallet, Wrench } from 'lucide-react';
 
 /*
  * Top-level HR modules. Drives both the home page cards and the navbar tabs,
@@ -55,6 +55,19 @@ export const HR_MODULES = [
       icon: 'bg-amber-100 text-amber-600',
       ring: 'hover:border-amber-300 hover:shadow-amber-100',
       cta: 'text-amber-600',
+    },
+  },
+  {
+    key: 'maintenance',
+    path: '/maintenance',
+    title: 'תחזוקה שוטפת',
+    description:
+      'קניות ותקלות משרדיות: קישור דיווח לעובדות ללא התחברות, רשימת קניות מאוחדת לפי משרד, מעקב תקלות וסטטוס טיפול, וקטלוג מוצרים עם אייקונים.',
+    icon: Wrench,
+    accent: {
+      icon: 'bg-teal-100 text-teal-600',
+      ring: 'hover:border-teal-300 hover:shadow-teal-100',
+      cta: 'text-teal-600',
     },
   },
 ];

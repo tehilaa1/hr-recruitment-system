@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import Annotated
+
+from fastapi import Depends
 
 from app.config import get_settings
 from app.services.firestore_service import FirestoreService
 from app.services.gemini_service import GeminiService
+from app.services.maintenance_store import MaintenanceStore
 from app.services.sms_service import SmsSender, build_sms_sender
 
 
@@ -12,6 +16,14 @@ from app.services.sms_service import SmsSender, build_sms_sender
 def get_firestore_service() -> FirestoreService:
     settings = get_settings()
     return FirestoreService(settings.firebase_credentials)
+
+
+def get_maintenance_store(
+    db: Annotated[FirestoreService, Depends(get_firestore_service)],
+) -> MaintenanceStore:
+    """The office-maintenance data layer: reaches only the maintenance_* collections.
+    The public report link gets this and never the full FirestoreService."""
+    return MaintenanceStore(db._db)
 
 
 @lru_cache()

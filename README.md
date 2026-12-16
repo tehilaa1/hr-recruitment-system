@@ -113,6 +113,14 @@ Key architectural points:
 - Once a holiday has expense items, its *actual spent* is their sum (kept in sync by the backend on every change).
 - **Excel export** per holiday: RTL sheet with a title, the items, and totals (total, paid, pending, allocated budget, remaining).
 
+### Office maintenance: shopping & issues (`/maintenance`, public `/m/{token}`)
+- **Public report link for employees — no login.** Each workspace has one link with an unguessable token (`/m/<token>`). Employees enter their name, pick **המשרד הגדול / המשרד הקטן**, and report from three tabs: *אוכל ושתייה* (big emoji buttons + optional note), *תקלות ותחזוקה* (quick issue buttons + short description) and *פריט חדש / אחר* (free text, as a missing item or an issue).
+- **Write-only.** The public endpoints return only the active catalog (id / name / icon) and accept new reports; they never return reports, names or notes. They are served by `MaintenanceStore`, which can reach only the `maintenance_*` collections.
+- **Shopping list without duplicates.** Reports of the same item in the same office merge into one line (count, reporters, notes) until it's marked **סומן כנקנה**; *הכל נקנה — סבב חדש* clears the list (per office or all). Free-text items get a **הוסף לקטלוג הקבוע** button.
+- **Issues board** with status **לא טופל / בטיפול / טופל** and an internal admin note, filterable by office.
+- **Catalog** of buttons: add / rename / hide / delete at any time. Icons are picked from a fixed emoji library in one click, or matched automatically by keyword (קפה → ☕, תה → 🍵, נייר טואלט → 🧻), with a 🛒 / 🛠️ default when nothing matches (`app/services/maintenance_icons.py`, mirrored in `frontend/src/utils/maintenanceIcons.js`).
+- **Protection:** strict schemas (unknown fields rejected), all text cleaned to plain text (tags, angle brackets, control/bidi characters removed) and limited to 150 characters, at most 20 items per report, a honeypot field, and in-memory rate limits per IP and per link (`MAINTENANCE_*` settings). **החלפת קישור** issues a new token and the old link stops working immediately.
+
 ### 4. Preset settings & persistence
 - Maternity notification settings (**fixed recipient emails** and **Teams channel URL**) are edited from the module's *הגדרות התראות* dialog and persisted in Firestore at `settings/maternity`.
 - Emails are validated and de-duplicated server-side; the Teams URL must be `https://`.
@@ -198,6 +206,16 @@ maternity_leaves/{recordId}
 settings/maternity
   notify_recipients[], teams_channel_url
 
+maintenance_config/{tenant}             token, token_created_at, catalog_seeded
+maintenance_links/{sha256(token)}       owner_id  (public token → workspace lookup)
+maintenance_catalog/{id}                owner_id, kind ("supply" | "issue"), name, icon, active, order
+maintenance_shopping/{tenant}__{office}__{hash}
+  owner_id, office ("big" | "small"), name, icon, catalog_id, is_custom,
+  count, reporters[], notes[{text, reporter, at}], first_reported_at, last_reported_at
+maintenance_issues/{id}
+  owner_id, office, title, icon, catalog_id, description, reporter,
+  status ("לא טופל" | "בטיפול" | "טופל"), admin_note, created_at, updated_at
+
 users/{email}                          (document id = lower-cased email)
   display_name, role ("admin" | "editor"), uid (Firebase Auth uid),
   created_at, created_by
@@ -213,7 +231,7 @@ users/{email}                          (document id = lower-cased email)
 
 Interactive docs are served at **`/docs`** (Swagger) and **`/redoc`** when the backend is running.
 
-**All endpoints except `/health` require `Authorization: Bearer <Firebase ID token>`.** Data endpoints accept any authorized user (`admin` or `editor`); `/api/users` is admin-only.
+**All endpoints except `/health`, the password-reset endpoints and `/api/public/maintenance/*` require `Authorization: Bearer <Firebase ID token>`.** Data endpoints accept any authorized user (`admin` or `editor`); `/api/users` is admin-only.
 
 | Method | Path | Description |
 |---|---|---|
@@ -243,6 +261,15 @@ Interactive docs are served at **`/docs`** (Swagger) and **`/redoc`** when the b
 | PATCH / DELETE | `/api/budgets/{year}/events/{event_id}/expenses/{expense_id}` | Update / delete an expense item |
 | PUT / GET / DELETE | `/api/budgets/{year}/events/{event_id}/expenses/{expense_id}/invoice` | Upload (multipart `file`) / view / remove the invoice file |
 | GET | `/api/budgets/{year}/events/{event_id}/export-excel` | Download the holiday's expenses as `.xlsx` |
+| GET | `/api/public/maintenance/{token}` | **Public, rate-limited.** Offices + active catalog buttons |
+| POST | `/api/public/maintenance/{token}/reports` | **Public, rate-limited.** Submit a report (write-only) |
+| GET / POST | `/api/maintenance/link`, `/api/maintenance/link/rotate` | Current public link token / replace it |
+| GET | `/api/maintenance/icon-library` | Emoji library + keywords for the icon picker |
+| GET / POST / PATCH / DELETE | `/api/maintenance/catalog[/{id}]` | Manage the catalog buttons |
+| GET | `/api/maintenance/shopping` | Active shopping list (merged per item and office) |
+| POST | `/api/maintenance/shopping/{id}/purchased`, `/shopping/purchase-all?office=` | Mark bought / clear the round |
+| POST | `/api/maintenance/shopping/{id}/add-to-catalog` | Turn a free-text item into a catalog button |
+| GET / PATCH / DELETE | `/api/maintenance/issues[/{id}]` | List issues / update status & admin note / delete |
 
 ---
 

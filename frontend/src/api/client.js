@@ -153,6 +153,33 @@ export const maternityApi = {
   exportExcel: () => http.get('/api/maternity/export-excel', { responseType: 'blob' }),
 };
 
+/* Office maintenance — admin screens (signed-in members) */
+export const maintenanceApi = {
+  getLink: () => http.get('/api/maintenance/link'),
+  rotateLink: () => http.post('/api/maintenance/link/rotate'),
+  iconLibrary: () => http.get('/api/maintenance/icon-library'),
+  listCatalog: () => http.get('/api/maintenance/catalog'),
+  createCatalogItem: (data) => http.post('/api/maintenance/catalog', data),
+  updateCatalogItem: (id, data) => http.patch(`/api/maintenance/catalog/${id}`, data),
+  removeCatalogItem: (id) => http.delete(`/api/maintenance/catalog/${id}`),
+  listShopping: () => http.get('/api/maintenance/shopping'),
+  markPurchased: (id) => http.post(`/api/maintenance/shopping/${id}/purchased`),
+  /* office: 'big' | 'small' | undefined (= every office) */
+  purchaseAll: (office) => http.post('/api/maintenance/shopping/purchase-all', null, { params: office ? { office } : {} }),
+  addToCatalog: (id) => http.post(`/api/maintenance/shopping/${id}/add-to-catalog`),
+  listIssues: () => http.get('/api/maintenance/issues'),
+  updateIssue: (id, data) => http.patch(`/api/maintenance/issues/${id}`, data),
+  removeIssue: (id) => http.delete(`/api/maintenance/issues/${id}`),
+};
+
+/* Office maintenance — the public report page (no login). A separate axios
+   instance: never sends the signed-in user's token, never signs anyone out. */
+const publicHttp = axios.create({ baseURL: BASE_URL });
+export const publicMaintenanceApi = {
+  catalog: (token) => publicHttp.get(`/api/public/maintenance/${encodeURIComponent(token)}`),
+  submit: (token, data) => publicHttp.post(`/api/public/maintenance/${encodeURIComponent(token)}/reports`, data),
+};
+
 /* Turn a FastAPI error response into a readable message */
 export function apiErrorMessage(err, fallback = 'אירעה שגיאה. נסה שנית.') {
   // No response at all: server unreachable, still waking up (Render free tier), or blocked by CORS

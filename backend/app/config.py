@@ -64,6 +64,16 @@ class Settings(BaseSettings):
     DEMO_MAX_FILES_PER_UPLOAD: int = 5
     DEMO_MAX_RECORDS: int = 150             # per collection (jobs, candidates, pool, maternity)
 
+    # --- Office maintenance: public report link (no login) ---
+    # Rate limits of the public endpoints (in-memory, per server process)
+    MAINTENANCE_SUBMITS_PER_IP: int = 10        # report submissions per IP ...
+    MAINTENANCE_SUBMIT_WINDOW_SECONDS: int = 600  # ... per 10 minutes
+    MAINTENANCE_SUBMITS_PER_LINK_DAILY: int = 300  # all submissions through one workspace link per day
+    MAINTENANCE_VIEWS_PER_IP_PER_MINUTE: int = 60
+    # Proxies in front of the app that append to X-Forwarded-For (Render = 1).
+    # 0 = use the socket address (local development without a proxy).
+    TRUSTED_PROXY_HOPS: int = 1
+
     # Accepts a JSON list or a comma-separated string, e.g.
     # CORS_ORIGINS=https://my-frontend.onrender.com,https://hr.example.com
     # Local dev origins are always added on top.

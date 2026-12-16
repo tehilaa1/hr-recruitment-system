@@ -5,6 +5,8 @@ import Home from './pages/Home';
 import JobDetails from './pages/JobDetails';
 import JobsDashboard from './pages/JobsDashboard';
 import Login from './pages/Login';
+import Maintenance from './pages/Maintenance';
+import MaintenanceReport from './pages/MaintenanceReport';
 import AnnualBudget from './pages/AnnualBudget';
 import Candidates from './pages/Candidates';
 import MaternityLeave from './pages/MaternityLeave';
@@ -19,6 +21,8 @@ export default function App() {
           <Route path="/login" element={<Login />} />
           {/* Public: SMS-verified password reset (also used signed-in to change the password) */}
           <Route path="/reset-password" element={<ResetPassword />} />
+          {/* Public: office-maintenance report link for employees (no login; token = workspace) */}
+          <Route path="/m/:token" element={<MaintenanceReport />} />
 
           {/* Any authorized user */}
           <Route element={<RequireAuth />}>
@@ -31,6 +35,7 @@ export default function App() {
             <Route path="/talent-pool/*" element={<Navigate to="/candidates" replace />} />
             <Route path="/maternity" element={<MaternityLeave />} />
             <Route path="/budgets" element={<AnnualBudget />} />
+            <Route path="/maintenance" element={<Maintenance />} />
           </Route>
 
           {/* Admins only */}
