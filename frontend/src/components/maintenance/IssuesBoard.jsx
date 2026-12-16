@@ -1,8 +1,11 @@
 import { useState } from 'react';
 import { Loader2, Save, Trash2, User } from 'lucide-react';
 import { apiErrorMessage, maintenanceApi } from '../../api/client';
-import { ISSUE_STATUSES, issueStatusStyle, officeLabel } from '../../constants/maintenance';
+import { ISSUE_STATUSES, issueStatusStyle, officeLabel, officeTheme } from '../../constants/maintenance';
 import { timeAgo } from '../../utils/timeAgo';
+
+/* Colored stripe on the card's leading edge, by status */
+const STATUS_STRIPE = { 'לא טופל': 'border-s-rose-400', 'בטיפול': 'border-s-amber-400', 'טופל': 'border-s-emerald-400' };
 
 const STATUS_FILTERS = [
   { key: 'open', label: 'פתוחות', match: (i) => i.status !== 'טופל' },
@@ -41,9 +44,15 @@ function IssueCard({ issue, onChange, onError }) {
   };
 
   return (
-    <article className={`bg-white rounded-2xl border shadow-sm p-4 sm:p-5 flex flex-col gap-3 ${issue.status === 'טופל' ? 'border-gray-100 opacity-75' : 'border-gray-100'}`}>
+    <article
+      className={`bg-white rounded-2xl ring-1 ring-gray-100 border-s-4 shadow-sm p-4 sm:p-5 flex flex-col gap-3 transition-shadow hover:shadow-md ${
+        STATUS_STRIPE[issue.status] || STATUS_STRIPE['לא טופל']
+      } ${issue.status === 'טופל' ? 'opacity-75' : ''}`}
+    >
       <div className="flex items-start gap-3">
-        <span className="text-3xl leading-none" aria-hidden="true">{issue.icon}</span>
+        <span className="h-12 w-12 flex-shrink-0 rounded-2xl bg-orange-50 flex items-center justify-center text-2xl" aria-hidden="true">
+          {issue.icon}
+        </span>
         <div className="flex-1 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="font-bold text-gray-900 break-words">{issue.title}</h3>
@@ -53,7 +62,9 @@ function IssueCard({ issue, onChange, onError }) {
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-xs text-gray-500">
-            <span className="font-medium text-gray-600">{officeLabel(issue.office)}</span>
+            <span className={`border rounded-full px-2 py-0.5 font-semibold ${officeTheme(issue.office).chip}`}>
+              {officeLabel(issue.office)}
+            </span>
             {issue.reporter && (
               <span className="flex items-center gap-1"><User className="h-3 w-3" />{issue.reporter}</span>
             )}
@@ -77,7 +88,7 @@ function IssueCard({ issue, onChange, onError }) {
         <p className="text-xs text-gray-400">ללא תיאור</p>
       )}
 
-      <div className="grid grid-cols-3 gap-1 bg-gray-50 rounded-xl p-1" role="radiogroup" aria-label="סטטוס">
+      <div className="grid grid-cols-3 gap-1 bg-gray-50 rounded-xl p-1 ring-1 ring-gray-100" role="radiogroup" aria-label="סטטוס">
         {ISSUE_STATUSES.map((s) => (
           <button
             key={s.value}
@@ -102,14 +113,14 @@ function IssueCard({ issue, onChange, onError }) {
           maxLength={500}
           rows={note ? 2 : 1}
           placeholder="הערת ניהול (פנימית — העובדות לא רואות)"
-          className="flex-1 border border-gray-200 rounded-lg px-3 py-2 text-sm resize-y focus:outline-none focus:ring-2 focus:ring-teal-400"
+          className="flex-1 bg-gray-50/70 border border-gray-200 rounded-xl px-3 py-2 text-sm resize-y focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-300"
         />
         {noteDirty && (
           <button
             type="button"
             disabled={busy}
             onClick={() => save({ admin_note: note })}
-            className="flex items-center gap-1 px-3 py-2 rounded-lg text-xs font-semibold bg-teal-600 hover:bg-teal-700 text-white disabled:opacity-50"
+            className="flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-semibold bg-orange-500 hover:bg-orange-600 text-white shadow-sm shadow-orange-200 disabled:opacity-50 transition-colors"
           >
             {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
             שמירה
@@ -139,7 +150,7 @@ export default function IssuesBoard({ issues, office, onChange }) {
             type="button"
             onClick={() => setFilter(f.key)}
             className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
-              filter === f.key ? 'bg-gray-900 border-gray-900 text-white' : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'
+              filter === f.key ? 'bg-orange-500 border-orange-500 text-white shadow-sm shadow-orange-200' : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'
             }`}
           >
             {f.label}
@@ -159,8 +170,8 @@ export default function IssuesBoard({ issues, office, onChange }) {
           ))}
         </div>
       ) : (
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm py-16 text-center">
-          <div className="text-5xl mb-3">🧰</div>
+        <div className="bg-white rounded-2xl ring-1 ring-gray-100 shadow-sm py-16 text-center">
+          <div className="mx-auto mb-4 h-16 w-16 rounded-3xl bg-orange-50 flex items-center justify-center text-3xl">🧰</div>
           <p className="font-semibold text-gray-700">{filter === 'open' ? 'אין תקלות פתוחות, הכל דופק כמו שעון 🕰️' : 'אין תקלות להצגה'}</p>
         </div>
       )}
