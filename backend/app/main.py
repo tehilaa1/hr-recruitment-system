@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
 from app.dependencies import get_firestore_service
-from app.routers import admin, budgets, candidates, jobs, maternity, search, talent_pool, users
+from app.routers import admin, budgets, candidates, jobs, maintenance, maternity, search, talent_pool, users
 from app.security import require_member
 
 logging.basicConfig(
@@ -37,7 +37,8 @@ app.add_middleware(
 )
 
 # All data routers require an authenticated, authorized user (see app/security.py).
-# Public: /health and the SMS password-reset endpoints under /api/auth/password-reset.
+# Public: /health, the SMS password-reset endpoints under /api/auth/password-reset
+# and the maintenance report link under /api/public/maintenance.
 _members_only = [Depends(require_member)]
 
 app.include_router(jobs.router, dependencies=_members_only)
@@ -46,6 +47,11 @@ app.include_router(search.router, dependencies=_members_only)
 app.include_router(maternity.router, dependencies=_members_only)
 app.include_router(talent_pool.router, dependencies=_members_only)
 app.include_router(budgets.router, dependencies=_members_only)
+app.include_router(maintenance.router, dependencies=_members_only)
+
+# Public office-maintenance report link: no login, identified by an unguessable
+# per-workspace token; write-only + the catalog, rate-limited (see routers/maintenance.py)
+app.include_router(maintenance.public_router)
 
 # Auth/users routers enforce their own rules (public password reset,
 # any member for /me, workspace admin for /api/users)
