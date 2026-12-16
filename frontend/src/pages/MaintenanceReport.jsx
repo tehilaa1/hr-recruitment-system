@@ -3,10 +3,12 @@ import { useParams } from 'react-router-dom';
 import { Check, Loader2, Plus, Send, Trash2, X } from 'lucide-react';
 import { apiErrorMessage, publicMaintenanceApi } from '../api/client';
 import {
+  KIND_THEME,
   MAX_ITEMS_PER_REPORT,
   MAX_REPORTER_LENGTH,
   MAX_TEXT_LENGTH,
   OFFICES,
+  officeTheme,
 } from '../constants/maintenance';
 
 /*
@@ -14,20 +16,21 @@ import {
  * Sees only the catalog buttons; can only send a new report.
  */
 
-const TABS = [
-  { key: 'supply', emoji: '🍎', label: 'אוכל ושתייה' },
-  { key: 'issue', emoji: '🛠️', label: 'תקלות ותחזוקה' },
-  { key: 'other', emoji: '✍️', label: 'פריט חדש / אחר' },
+const TABS = ['supply', 'issue', 'other'];
+
+/* Idle icon tiles rotate through soft pastels so the grid feels lively; a selected tile takes its tab's color */
+const TILE_PALETTE = [
+  'bg-emerald-100', 'bg-amber-100', 'bg-sky-100', 'bg-rose-100',
+  'bg-violet-100', 'bg-lime-100', 'bg-orange-100', 'bg-cyan-100',
 ];
-const OFFICE_EMOJI = { big: '🏢', small: '🏠' };
 const PREFS_KEY = 'maintenance-report-prefs';
 
 /* Thank-you line by what was reported (the report page's tab). Mixed reports get the general one. */
 const THANKS = {
-  supply: { emoji: '🛒', text: 'נכנס לרשימת הקניות! בקנייה הקרובה זה חוזר למדף.' },
-  issue: { emoji: '🛠️', text: 'התקלה נרשמה ותגיע למי שצריך. תודה שלא עברת בשתיקה!' },
-  other: { emoji: '✍️', text: 'קיבלנו! נבדוק ונטפל בהקדם.' },
-  mixed: { emoji: '🎉', text: 'הכל נרשם, נטפל בכל דבר בתורו.' },
+  supply: { emoji: '🛒', gradient: KIND_THEME.supply.gradient, text: 'נכנס לרשימת הקניות! בקנייה הקרובה זה חוזר למדף.' },
+  issue: { emoji: '🛠️', gradient: KIND_THEME.issue.gradient, text: 'התקלה נרשמה ותגיע למי שצריך. תודה שלא עברת בשתיקה!' },
+  other: { emoji: '✍️', gradient: KIND_THEME.other.gradient, text: 'קיבלנו! נבדוק ונטפל בהקדם.' },
+  mixed: { emoji: '🎉', gradient: 'from-teal-400 to-emerald-500', text: 'הכל נרשם, נטפל בכל דבר בתורו.' },
 };
 
 const loadPrefs = () => {
@@ -39,7 +42,9 @@ const loadPrefs = () => {
 };
 
 const inputClass =
-  'w-full bg-white border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-teal-400 focus:border-transparent transition';
+  'w-full bg-gray-50/70 border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm placeholder:text-gray-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-400 focus:border-transparent transition';
+
+const cardClass = 'bg-white/90 backdrop-blur rounded-3xl shadow-sm ring-1 ring-gray-100';
 
 function Counter({ value, max }) {
   if (value.length < max * 0.7) return null;
@@ -47,30 +52,37 @@ function Counter({ value, max }) {
 }
 
 /* A big catalog button; once selected it shows a short note field */
-function CatalogButton({ item, selected, note, onToggle, onNote, kind }) {
-  const accent = kind === 'issue'
-    ? 'border-orange-400 bg-orange-50 ring-orange-200'
-    : 'border-teal-500 bg-teal-50 ring-teal-200';
+function CatalogButton({ item, selected, note, onToggle, onNote, kind, tile }) {
+  const theme = KIND_THEME[kind];
   return (
     <div
-      className={`rounded-2xl border-2 transition-all ${
-        selected ? `${accent} ring-4 shadow-sm` : 'border-gray-100 bg-white hover:border-gray-200 hover:shadow-sm'
+      className={`group rounded-2xl border-2 transition-all duration-200 ${
+        selected
+          ? `${theme.card} ring-4 shadow-md`
+          : 'border-transparent bg-white shadow-sm ring-1 ring-gray-100 hover:-translate-y-0.5 hover:shadow-md'
       }`}
     >
       <button
         type="button"
         onClick={onToggle}
         aria-pressed={selected}
-        className="w-full flex flex-col items-center gap-1.5 px-2 pt-4 pb-3 relative"
+        className="w-full flex flex-col items-center gap-2 px-2 pt-4 pb-3 relative"
       >
         {selected && (
-          <span className={`absolute top-2 left-2 rounded-full p-0.5 text-white ${kind === 'issue' ? 'bg-orange-500' : 'bg-teal-500'}`}>
-            <Check className="h-3.5 w-3.5" />
+          <span className={`absolute top-2 left-2 rounded-full p-0.5 text-white shadow-sm ${theme.check}`}>
+            <Check className="h-3.5 w-3.5" strokeWidth={3} />
           </span>
         )}
-        <span className="text-4xl leading-none select-none" aria-hidden="true">{item.icon}</span>
+        <span
+          className={`h-14 w-14 rounded-2xl flex items-center justify-center text-3xl leading-none select-none transition-transform duration-200 group-hover:scale-105 ${
+            selected ? `${theme.tileSelected} scale-105` : tile
+          }`}
+          aria-hidden="true"
+        >
+          {item.icon}
+        </span>
         <span className="text-sm font-semibold text-gray-800 text-center leading-tight">{item.name}</span>
-        <span className={`text-[11px] font-medium ${selected ? (kind === 'issue' ? 'text-orange-600' : 'text-teal-600') : 'text-gray-400'}`}>
+        <span className={`text-[11px] font-medium ${selected ? theme.text : 'text-gray-400'}`}>
           {selected ? (kind === 'issue' ? 'דווח כתקלה' : 'סומן כחסר') : kind === 'issue' ? 'לחצו לדיווח' : 'לחצו אם חסר'}
         </span>
       </button>
@@ -81,7 +93,7 @@ function CatalogButton({ item, selected, note, onToggle, onNote, kind }) {
             onChange={(e) => onNote(e.target.value)}
             maxLength={MAX_TEXT_LENGTH}
             placeholder={kind === 'issue' ? 'מה קרה ואיפה? (בקצרה, בלי דרמות 🙂)' : 'הערה (לא חובה)'}
-            className="w-full bg-white/90 border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-teal-300"
+            className={`w-full bg-white border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 ${theme.focus}`}
           />
         </div>
       )}
@@ -101,27 +113,31 @@ function OtherForm({ onAdd, disabled }) {
     setNote('');
   };
   return (
-    <form onSubmit={add} className="space-y-3">
+    <form onSubmit={add} className="space-y-4">
       <div className="grid grid-cols-2 gap-2">
         {[
-          { key: 'supply', label: '🛒 חסר משהו לקנות' },
-          { key: 'issue', label: '🛠️ תקלה אחרת' },
+          { key: 'supply', label: 'חסר משהו לקנות', emoji: '🛒' },
+          { key: 'issue', label: 'תקלה אחרת', emoji: '🛠️' },
         ].map((o) => (
           <button
             key={o.key}
             type="button"
             onClick={() => setKind(o.key)}
-            className={`rounded-xl border-2 py-2.5 text-sm font-semibold transition-colors ${
-              kind === o.key ? 'border-teal-500 bg-teal-50 text-teal-800' : 'border-gray-100 bg-white text-gray-600 hover:border-gray-200'
+            aria-pressed={kind === o.key}
+            className={`flex items-center justify-center gap-2 rounded-2xl border-2 py-3 text-sm font-semibold transition-all ${
+              kind === o.key
+                ? `${KIND_THEME[o.key].card} ring-4 ${KIND_THEME[o.key].text}`
+                : 'border-gray-100 bg-white text-gray-600 hover:border-gray-200'
             }`}
           >
+            <span className="text-lg" aria-hidden="true">{o.emoji}</span>
             {o.label}
           </button>
         ))}
       </div>
       <div>
         <div className="flex items-center justify-between mb-1">
-          <label htmlFor="other-name" className="text-xs font-medium text-gray-600">
+          <label htmlFor="other-name" className="text-xs font-semibold text-gray-600">
             {kind === 'supply' ? 'מה חסר?' : 'מה התקלה?'}
           </label>
           <Counter value={name} max={MAX_TEXT_LENGTH} />
@@ -131,13 +147,13 @@ function OtherForm({ onAdd, disabled }) {
           value={name}
           onChange={(e) => setName(e.target.value)}
           maxLength={MAX_TEXT_LENGTH}
-          placeholder={kind === 'supply' ? 'למשל: קפסולות (בלי קפה אין עבודה ☕)' : 'למשל: הדלת בכניסה חורקת כמו בסרט אימה'}
+          placeholder={kind === 'supply' ? 'למשל: קפסולות (בלי קפה אין עבודה ☕)' : 'למשל: הנורה במטבח מהבהבת כמו במסיבה 🪩'}
           className={inputClass}
         />
       </div>
       <div>
         <div className="flex items-center justify-between mb-1">
-          <label htmlFor="other-note" className="text-xs font-medium text-gray-600">פרטים נוספים (לא חובה)</label>
+          <label htmlFor="other-note" className="text-xs font-semibold text-gray-600">פרטים נוספים (לא חובה)</label>
           <Counter value={note} max={MAX_TEXT_LENGTH} />
         </div>
         <input
@@ -152,7 +168,7 @@ function OtherForm({ onAdd, disabled }) {
       <button
         type="submit"
         disabled={!name.trim() || disabled}
-        className="w-full flex items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-teal-300 text-teal-700 py-2.5 text-sm font-semibold hover:bg-teal-50 disabled:opacity-40 disabled:hover:bg-transparent transition-colors"
+        className="w-full flex items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-violet-300 bg-violet-50/50 text-violet-700 py-3 text-sm font-semibold hover:bg-violet-50 hover:border-violet-400 disabled:opacity-40 disabled:hover:bg-violet-50/50 transition-colors"
       >
         <Plus className="h-4 w-4" />
         הוספה לדיווח
@@ -161,10 +177,17 @@ function OtherForm({ onAdd, disabled }) {
   );
 }
 
+/* Page background: soft colored blobs behind clean white cards */
 function Shell({ children }) {
   return (
-    <div dir="rtl" className="min-h-screen bg-gradient-to-br from-teal-50 via-white to-amber-50">
-      <div className="max-w-2xl mx-auto px-4 py-6 sm:py-10 pb-32">{children}</div>
+    <div dir="rtl" className="relative min-h-screen bg-gray-50 overflow-hidden">
+      <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+        <div className="absolute -top-24 -right-24 h-80 w-80 rounded-full bg-emerald-300/40 blur-3xl" />
+        <div className="absolute top-48 -left-28 h-80 w-80 rounded-full bg-violet-300/35 blur-3xl" />
+        <div className="absolute top-[40rem] -right-20 h-72 w-72 rounded-full bg-amber-200/50 blur-3xl" />
+        <div className="absolute bottom-10 left-1/4 h-72 w-72 rounded-full bg-sky-200/40 blur-3xl" />
+      </div>
+      <div className="relative max-w-2xl mx-auto px-4 py-6 sm:py-10 pb-36">{children}</div>
     </div>
   );
 }
@@ -251,8 +274,8 @@ export default function MaintenanceReport() {
   if (loadError) {
     return (
       <Shell>
-        <div className="bg-white rounded-3xl shadow-sm border border-gray-100 p-10 text-center mt-10">
-          <div className="text-5xl mb-4">🔒</div>
+        <div className={`${cardClass} p-10 text-center mt-10`}>
+          <div className="mx-auto mb-4 h-16 w-16 rounded-2xl bg-gray-100 flex items-center justify-center text-3xl">🔒</div>
           <h1 className="text-lg font-bold text-gray-900">לא ניתן לפתוח את הדיווח</h1>
           <p className="text-sm text-gray-500 mt-2">{loadError}</p>
         </div>
@@ -270,21 +293,25 @@ export default function MaintenanceReport() {
     );
   }
   if (done) {
+    const thanks = THANKS[done.type] || THANKS.mixed;
     return (
       <Shell>
-        <div className="bg-white rounded-3xl shadow-sm border border-gray-100 p-10 text-center mt-6 animate-fade-in">
-          <div className="text-6xl mb-4" aria-hidden="true">{(THANKS[done.type] || THANKS.mixed).emoji}</div>
+        <div className={`${cardClass} p-10 text-center mt-6 animate-fade-in`}>
+          <div
+            className={`mx-auto mb-5 h-20 w-20 rounded-3xl bg-gradient-to-br ${thanks.gradient} flex items-center justify-center text-4xl shadow-lg`}
+            aria-hidden="true"
+          >
+            {thanks.emoji}
+          </div>
           <h1 className="text-2xl font-bold text-gray-900">תודה רבה, {name.trim()}!</h1>
-          <p className="text-gray-500 mt-2">
-            {(THANKS[done.type] || THANKS.mixed).text}
-          </p>
+          <p className="text-gray-600 mt-2">{thanks.text}</p>
           <p className="text-xs text-gray-400 mt-1">
             ({done.received} {done.received === 1 ? 'פריט התקבל' : 'פריטים התקבלו'})
           </p>
           <button
             type="button"
             onClick={reset}
-            className="mt-8 inline-flex items-center gap-2 bg-teal-600 hover:bg-teal-700 text-white rounded-2xl px-6 py-3 text-sm font-semibold transition-colors"
+            className="mt-8 inline-flex items-center gap-2 bg-gradient-to-l from-teal-500 to-emerald-500 hover:from-teal-600 hover:to-emerald-600 text-white rounded-2xl px-6 py-3 text-sm font-semibold shadow-md shadow-emerald-200 transition-all"
           >
             <Plus className="h-4 w-4" />
             דיווח נוסף
@@ -299,13 +326,18 @@ export default function MaintenanceReport() {
   return (
     <Shell>
       <header className="text-center mb-7">
-        <div className="text-5xl mb-2" aria-hidden="true">🧺</div>
+        <div
+          className="mx-auto mb-3 h-16 w-16 rounded-3xl bg-gradient-to-br from-teal-400 to-emerald-500 flex items-center justify-center text-3xl shadow-lg shadow-emerald-200 rotate-3"
+          aria-hidden="true"
+        >
+          🧺
+        </div>
         <h1 className="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight">תחזוקה שוטפת</h1>
         <p className="text-gray-500 mt-1.5 text-sm sm:text-base">נגמר החלב? המזגן שוב עושה פרצופים? ספרו לנו בכמה לחיצות 😉</p>
       </header>
 
       {/* Who & where */}
-      <section className="bg-white rounded-3xl shadow-sm border border-gray-100 p-5 sm:p-6 space-y-4">
+      <section className={`${cardClass} p-5 sm:p-6 space-y-5`}>
         <div>
           <label htmlFor="reporter" className="block text-sm font-semibold text-gray-700 mb-1.5">איך קוראים לך?</label>
           <input
@@ -321,23 +353,30 @@ export default function MaintenanceReport() {
         <div>
           <span className="block text-sm font-semibold text-gray-700 mb-1.5">באיזה משרד?</span>
           <div className="grid grid-cols-2 gap-3" role="radiogroup" aria-label="משרד">
-            {OFFICES.map((o) => (
-              <button
-                key={o.key}
-                type="button"
-                role="radio"
-                aria-checked={office === o.key}
-                onClick={() => setOffice(o.key)}
-                className={`flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-2 rounded-2xl border-2 py-3.5 text-sm font-bold transition-all ${
-                  office === o.key
-                    ? 'border-teal-500 bg-teal-50 text-teal-800 ring-4 ring-teal-100'
-                    : 'border-gray-100 text-gray-600 hover:border-gray-200'
-                }`}
-              >
-                <span className="text-2xl" aria-hidden="true">{OFFICE_EMOJI[o.key]}</span>
-                {o.label}
-              </button>
-            ))}
+            {OFFICES.map((o) => {
+              const theme = officeTheme(o.key);
+              const active = office === o.key;
+              return (
+                <button
+                  key={o.key}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => setOffice(o.key)}
+                  className={`flex flex-col sm:flex-row items-center justify-center gap-2 rounded-2xl border-2 py-3.5 text-sm font-bold transition-all ${
+                    active ? `${theme.active} ring-4` : 'border-gray-100 bg-white text-gray-600 hover:border-gray-200'
+                  }`}
+                >
+                  <span
+                    className={`h-10 w-10 rounded-xl flex items-center justify-center text-xl ${theme.tile}`}
+                    aria-hidden="true"
+                  >
+                    {o.emoji}
+                  </span>
+                  {o.label}
+                </button>
+              );
+            })}
           </div>
         </div>
         {/* Honeypot: invisible to people, bots fill it in */}
@@ -353,37 +392,46 @@ export default function MaintenanceReport() {
         />
       </section>
 
-      {/* Tabs */}
-      <nav className="mt-6 grid grid-cols-3 gap-1.5 bg-white/70 backdrop-blur rounded-2xl p-1.5 border border-gray-100 shadow-sm">
-        {TABS.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            onClick={() => setTab(t.key)}
-            className={`relative flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 rounded-xl py-2.5 px-1 text-xs sm:text-sm font-semibold transition-all ${
-              tab === t.key ? 'bg-white text-gray-900 shadow' : 'text-gray-500 hover:text-gray-800'
-            }`}
-          >
-            <span className="text-lg sm:text-base" aria-hidden="true">{t.emoji}</span>
-            {t.label}
-            {countByTab[t.key] > 0 && (
-              <span className="absolute -top-1.5 -left-1 sm:static bg-teal-600 text-white text-[10px] font-bold rounded-full min-w-[18px] h-[18px] px-1 flex items-center justify-center">
-                {countByTab[t.key]}
-              </span>
-            )}
-          </button>
-        ))}
+      {/* Tabs: each section has its own color */}
+      <nav className="mt-6 grid grid-cols-3 gap-1.5 bg-white/80 backdrop-blur rounded-2xl p-1.5 shadow-sm ring-1 ring-gray-100">
+        {TABS.map((key) => {
+          const theme = KIND_THEME[key];
+          const active = tab === key;
+          return (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setTab(key)}
+              className={`relative flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 rounded-xl py-2.5 px-1 text-xs sm:text-sm font-semibold transition-all ${
+                active ? `${theme.tab} shadow-md` : 'text-gray-500 hover:text-gray-800 hover:bg-gray-50'
+              }`}
+            >
+              <span className="text-lg sm:text-base" aria-hidden="true">{theme.emoji}</span>
+              {theme.label}
+              {countByTab[key] > 0 && (
+                <span
+                  className={`absolute -top-1.5 -left-1 sm:static text-[10px] font-bold rounded-full min-w-[18px] h-[18px] px-1 flex items-center justify-center ${
+                    active ? 'bg-white text-gray-800' : theme.count
+                  }`}
+                >
+                  {countByTab[key]}
+                </span>
+              )}
+            </button>
+          );
+        })}
       </nav>
 
       <section className="mt-4 animate-fade-in" key={tab}>
         {tab !== 'other' ? (
           items.length ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 items-start">
-              {items.map((item) => (
+              {items.map((item, i) => (
                 <CatalogButton
                   key={item.id}
                   item={item}
                   kind={tab}
+                  tile={TILE_PALETTE[i % TILE_PALETTE.length]}
                   selected={Boolean(selected[item.id])}
                   note={selected[item.id]?.note || ''}
                   onToggle={() => toggle(item, tab)}
@@ -397,7 +445,7 @@ export default function MaintenanceReport() {
             </p>
           )
         ) : (
-          <div className="bg-white rounded-3xl shadow-sm border border-gray-100 p-5 sm:p-6 space-y-5">
+          <div className={`${cardClass} p-5 sm:p-6 space-y-5`}>
             <OtherForm
               disabled={count >= MAX_ITEMS_PER_REPORT}
               onAdd={(c) => setCustom((prev) => [...prev, c])}
@@ -405,8 +453,13 @@ export default function MaintenanceReport() {
             {custom.length > 0 && (
               <ul className="space-y-2 border-t border-gray-100 pt-4">
                 {custom.map((c, i) => (
-                  <li key={i} className="flex items-start gap-3 bg-gray-50 rounded-xl px-3 py-2.5">
-                    <span className="text-xl leading-none mt-0.5">{c.kind === 'issue' ? '🛠️' : '🛒'}</span>
+                  <li key={i} className="flex items-start gap-3 bg-gray-50 rounded-2xl px-3 py-2.5 animate-fade-in">
+                    <span
+                      className={`h-9 w-9 flex-shrink-0 rounded-xl flex items-center justify-center text-lg ${KIND_THEME[c.kind].tile}`}
+                      aria-hidden="true"
+                    >
+                      {c.kind === 'issue' ? '🛠️' : '🛒'}
+                    </span>
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-semibold text-gray-800 break-words">{c.name}</p>
                       {c.note && <p className="text-xs text-gray-500 break-words">{c.note}</p>}
@@ -414,7 +467,7 @@ export default function MaintenanceReport() {
                     <button
                       type="button"
                       onClick={() => setCustom((prev) => prev.filter((_, j) => j !== i))}
-                      className="text-gray-400 hover:text-rose-500 p-1"
+                      className="text-gray-400 hover:text-rose-500 hover:bg-rose-50 rounded-lg p-1.5 transition-colors"
                       title="הסרה"
                     >
                       <Trash2 className="h-4 w-4" />
@@ -428,7 +481,7 @@ export default function MaintenanceReport() {
       </section>
 
       {/* Sticky send bar */}
-      <div className="fixed bottom-0 inset-x-0 z-20 bg-white/90 backdrop-blur border-t border-gray-100 shadow-[0_-4px_20px_rgba(0,0,0,0.04)]">
+      <div className="fixed bottom-0 inset-x-0 z-20 bg-white/85 backdrop-blur-md border-t border-gray-100 shadow-[0_-8px_30px_rgba(0,0,0,0.05)]">
         <div className="max-w-2xl mx-auto px-4 py-3 space-y-2">
           {error && (
             <div className="flex items-start gap-2 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-xl px-3 py-2">
@@ -440,7 +493,7 @@ export default function MaintenanceReport() {
             type="button"
             onClick={submit}
             disabled={Boolean(missing) || sending}
-            className="w-full flex items-center justify-center gap-2 bg-teal-600 hover:bg-teal-700 disabled:bg-gray-300 text-white rounded-2xl py-3.5 text-base font-bold transition-colors"
+            className="w-full flex items-center justify-center gap-2 bg-gradient-to-l from-teal-500 to-emerald-500 hover:from-teal-600 hover:to-emerald-600 disabled:from-gray-300 disabled:to-gray-300 disabled:shadow-none text-white rounded-2xl py-3.5 text-base font-bold shadow-lg shadow-emerald-200 transition-all"
           >
             {sending ? <Loader2 className="h-5 w-5 animate-spin" /> : <Send className="h-5 w-5 -scale-x-100" />}
             {sending ? 'שולחים…' : count ? `שליחת דיווח (${count})` : 'שליחת דיווח'}

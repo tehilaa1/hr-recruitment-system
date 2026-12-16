@@ -142,11 +142,13 @@ class IconLibraryEntry(BaseModel):
     emoji: str
     label: str
     group: Kind
+    category: str
     keywords: List[str]
 
 
 class IconLibrary(BaseModel):
     icons: List[IconLibraryEntry]
+    categories: List[str]  # picker sections, in display order
     defaults: dict[str, str]
     prefixes: str
 

@@ -46,7 +46,7 @@ from app.models.maintenance import (
 )
 from app.security import AuthUser
 from app.services import rate_limit
-from app.services.maintenance_icons import DEFAULT_ICONS, HEBREW_PREFIXES, ICON_LIBRARY
+from app.services.maintenance_icons import DEFAULT_ICONS, HEBREW_PREFIXES, ICON_CATEGORIES, ICON_LIBRARY
 from app.services.maintenance_store import MaintenanceStore
 
 logger = logging.getLogger(__name__)
@@ -134,7 +134,8 @@ async def rotate_link(user: AuthUser, store: Store):
 
 @router.get("/icon-library", response_model=IconLibrary)
 async def icon_library(user: AuthUser):
-    return {"icons": ICON_LIBRARY, "defaults": DEFAULT_ICONS, "prefixes": HEBREW_PREFIXES}
+    return {"icons": ICON_LIBRARY, "categories": ICON_CATEGORIES,
+            "defaults": DEFAULT_ICONS, "prefixes": HEBREW_PREFIXES}
 
 
 # --- Catalog ---

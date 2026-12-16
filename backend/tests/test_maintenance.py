@@ -363,7 +363,7 @@ def test_catalog_management():
     assert admin.post("/api/maintenance/catalog", json={"kind": "supply", "name": " תה  ירוק "}).status_code == 409
     assert admin.post("/api/maintenance/catalog", json={"kind": "issue", "name": "תה ירוק"}).status_code == 201
     # Chosen icon must come from the library; anything else falls back to auto-match
-    assert admin.post("/api/maintenance/catalog", json={"kind": "supply", "name": "x1", "icon": "🍩"}).json()["icon"] == "🛒"
+    assert admin.post("/api/maintenance/catalog", json={"kind": "supply", "name": "x1", "icon": "💣"}).json()["icon"] == "🛒"
     assert admin.post("/api/maintenance/catalog", json={"kind": "supply", "name": "x2", "icon": "🧀"}).json()["icon"] == "🧀"
     assert admin.post("/api/maintenance/catalog", json={"kind": "supply", "name": "<b></b>"}).status_code == 422
     r = admin.patch(f"/api/maintenance/catalog/{item['id']}", json={"name": "קפה טורקי", "icon": ""})
@@ -377,6 +377,8 @@ def test_catalog_management():
     assert admin.delete(f"/api/maintenance/catalog/{item['id']}").status_code == 404
     lib = admin.get("/api/maintenance/icon-library").json()
     assert {i["emoji"] for i in lib["icons"]} == set(ALLOWED_ICONS)
+    assert len(lib["icons"]) == len(ALLOWED_ICONS) >= 100          # no duplicates, a rich set
+    assert {i["category"] for i in lib["icons"]} <= set(lib["categories"])
 
 
 def test_catalog_is_seeded_once():

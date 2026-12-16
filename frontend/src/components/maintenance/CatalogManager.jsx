@@ -1,45 +1,87 @@
 import { useState } from 'react';
 import { Check, Eye, EyeOff, Loader2, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { apiErrorMessage, maintenanceApi } from '../../api/client';
-import { MAX_NAME_LENGTH } from '../../constants/maintenance';
+import { KIND_THEME, MAX_NAME_LENGTH } from '../../constants/maintenance';
 import { suggestIcon } from '../../utils/maintenanceIcons';
 
 const KINDS = [
-  { key: 'supply', label: 'אוכל ושתייה', emoji: '🍎' },
-  { key: 'issue', label: 'תקלות ותחזוקה', emoji: '🛠️' },
+  { key: 'supply', ...KIND_THEME.supply },
+  { key: 'issue', ...KIND_THEME.issue },
 ];
 
-/* One-click emoji picker. icon "" = automatic by name */
+/* One-click emoji picker, in category sections. icon "" = automatic by name */
 function IconPicker({ value, onChange, library, kind, name }) {
+  const [category, setCategory] = useState('all');
+  const theme = KIND_THEME[kind];
   const auto = suggestIcon(name, kind, library);
-  const icons = library?.icons || [];
-  const ordered = [...icons.filter((i) => i.group === kind), ...icons.filter((i) => i.group !== kind)];
+  // An older backend sends no categories: then everything is one section
+  const icons = (library?.icons || []).map((i) => ({ ...i, category: i.category || 'כל האייקונים' }));
+  const allCategories = library?.categories?.length ? library.categories : [...new Set(icons.map((i) => i.category))];
+  // Sections of this kind first (food sections for a supply, issues for an issue)
+  const categories = allCategories.filter((c) => icons.some((i) => i.category === c));
+  const ownFirst = [
+    ...categories.filter((c) => icons.some((i) => i.category === c && i.group === kind)),
+    ...categories.filter((c) => !icons.some((i) => i.category === c && i.group === kind)),
+  ];
+  const sections = (category === 'all' ? ownFirst : [category]).map((c) => ({
+    name: c,
+    icons: icons.filter((i) => i.category === c),
+  }));
+
+  const chip = (key, label) => (
+    <button
+      key={key}
+      type="button"
+      onClick={() => setCategory(key)}
+      className={`whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+        category === key ? 'bg-gray-900 text-white' : 'bg-white text-gray-600 ring-1 ring-gray-200 hover:bg-gray-50'
+      }`}
+    >
+      {label}
+    </button>
+  );
+
   return (
     <div className="space-y-2">
       <button
         type="button"
         onClick={() => onChange('')}
-        className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-          !value ? 'border-teal-500 bg-teal-50 text-teal-800' : 'border-gray-200 text-gray-600 hover:bg-gray-50'
+        className={`flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
+          !value ? `${theme.soft}` : 'border-gray-200 text-gray-600 hover:bg-gray-50'
         }`}
       >
         <Sparkles className="h-3.5 w-3.5" />
         אוטומטי לפי השם
         <span className="text-base leading-none">{auto}</span>
       </button>
-      <div className="grid grid-cols-8 sm:grid-cols-12 gap-1 max-h-40 overflow-y-auto p-1 bg-gray-50 rounded-lg border border-gray-100">
-        {ordered.map((i) => (
-          <button
-            key={i.emoji}
-            type="button"
-            title={i.label}
-            onClick={() => onChange(i.emoji)}
-            className={`aspect-square flex items-center justify-center text-xl rounded-md transition-all ${
-              value === i.emoji ? 'bg-white ring-2 ring-teal-500 shadow-sm' : 'hover:bg-white'
-            }`}
-          >
-            {i.emoji}
-          </button>
+      <div className="flex gap-1.5 overflow-x-auto pb-1">
+        {chip('all', `הכל (${icons.length})`)}
+        {ownFirst.map((c) => chip(c, c))}
+      </div>
+      <div className="max-h-56 overflow-y-auto p-2 bg-gray-50 rounded-xl ring-1 ring-gray-100 space-y-3">
+        {sections.map((sec) => (
+          <div key={sec.name}>
+            {category === 'all' && (
+              <p className="text-[11px] font-semibold text-gray-400 mb-1 px-1">{sec.name}</p>
+            )}
+            <div className="grid grid-cols-8 sm:grid-cols-10 gap-1">
+              {sec.icons.map((i) => (
+                <button
+                  key={i.emoji}
+                  type="button"
+                  title={i.label}
+                  aria-label={i.label}
+                  aria-pressed={value === i.emoji}
+                  onClick={() => onChange(i.emoji)}
+                  className={`aspect-square flex items-center justify-center text-xl rounded-lg transition-all ${
+                    value === i.emoji ? `bg-white ring-2 ${theme.ring} shadow-sm scale-110` : 'hover:bg-white hover:scale-110'
+                  }`}
+                >
+                  {i.emoji}
+                </button>
+              ))}
+            </div>
+          </div>
         ))}
       </div>
     </div>
@@ -51,34 +93,37 @@ function ItemForm({ initial, kind, library, onSave, onCancel, saving }) {
   // Editing keeps the current icon; a new item starts on "automatic"
   const [icon, setIcon] = useState(initial?.icon || '');
   const shown = icon || suggestIcon(name, kind, library);
+  const theme = KIND_THEME[kind];
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
         if (name.trim()) onSave({ name: name.trim(), icon });
       }}
-      className="bg-white border border-teal-200 rounded-xl p-3 space-y-3 animate-fade-in"
+      className={`border-2 rounded-2xl p-3 space-y-3 animate-fade-in ${theme.card}`}
     >
       <div className="flex items-center gap-2">
-        <span className="text-3xl w-10 text-center" aria-hidden="true">{shown}</span>
+        <span className={`h-12 w-12 flex-shrink-0 rounded-2xl flex items-center justify-center text-2xl bg-white shadow-sm`} aria-hidden="true">
+          {shown}
+        </span>
         <input
           autoFocus
           value={name}
           onChange={(e) => setName(e.target.value)}
           maxLength={MAX_NAME_LENGTH}
           placeholder={kind === 'supply' ? 'שם המוצר, למשל: קפה' : 'שם התקלה, למשל: מקרר'}
-          className="flex-1 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-400"
+          className={`flex-1 bg-white border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 ${theme.focus}`}
         />
       </div>
       <IconPicker value={icon} onChange={setIcon} library={library} kind={kind} name={name} />
       <div className="flex gap-2 justify-end">
-        <button type="button" onClick={onCancel} className="px-3 py-1.5 text-xs rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50">
+        <button type="button" onClick={onCancel} className="px-3 py-1.5 text-xs rounded-xl border border-gray-200 bg-white text-gray-600 hover:bg-gray-50">
           ביטול
         </button>
         <button
           type="submit"
           disabled={!name.trim() || saving}
-          className="flex items-center gap-1 px-3 py-1.5 text-xs rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold disabled:opacity-50"
+          className={`flex items-center gap-1 px-3.5 py-1.5 text-xs rounded-xl text-white font-semibold shadow-sm disabled:opacity-50 transition-opacity ${theme.check} hover:opacity-90`}
         >
           {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
           שמירה
@@ -106,18 +151,20 @@ function KindColumn({ kind, items, library, onCreate, onUpdate, onRemove }) {
   };
 
   return (
-    <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4">
+    <div className="bg-white rounded-2xl ring-1 ring-gray-100 shadow-sm p-4 sm:p-5">
       <div className="flex items-center justify-between mb-3">
-        <h3 className="font-bold text-gray-900 flex items-center gap-2">
-          <span>{kind.emoji}</span>
-          {kind.label}
-          <span className="text-xs font-normal text-gray-400">({items.filter((i) => i.active).length} מוצגים)</span>
+        <h3 className="font-bold text-gray-900 flex items-center gap-2.5">
+          <span className={`h-10 w-10 rounded-xl flex items-center justify-center text-xl ${kind.tile}`} aria-hidden="true">{kind.emoji}</span>
+          <span>
+            {kind.label}
+            <span className="block text-xs font-normal text-gray-400">{items.filter((i) => i.active).length} מוצגים לעובדות</span>
+          </span>
         </h3>
         {!adding && (
           <button
             type="button"
             onClick={() => { setAdding(true); setEditing(null); }}
-            className="flex items-center gap-1 text-xs font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 rounded-lg px-2.5 py-1.5"
+            className={`flex items-center gap-1 text-xs font-semibold border rounded-xl px-3 py-1.5 transition-colors hover:brightness-95 ${kind.soft}`}
           >
             <Plus className="h-3.5 w-3.5" />
             הוספה
@@ -150,7 +197,9 @@ function KindColumn({ kind, items, library, onCreate, onUpdate, onRemove }) {
             </li>
           ) : (
             <li key={item.id} className={`flex items-center gap-3 py-2 ${item.active ? '' : 'opacity-50'}`}>
-              <span className="text-2xl w-8 text-center">{item.icon}</span>
+              <span className={`h-10 w-10 flex-shrink-0 rounded-xl flex items-center justify-center text-xl ${item.active ? kind.tile : 'bg-gray-100 grayscale'}`}>
+                {item.icon}
+              </span>
               <span className="flex-1 text-sm font-medium text-gray-800 truncate">
                 {item.name}
                 {!item.active && <span className="mr-2 text-[11px] text-gray-400">(מוסתר)</span>}
