@@ -34,7 +34,7 @@ export default function UserMenu() {
       </button>
 
       {open && (
-        <div className="absolute left-0 top-full mt-2 w-64 bg-white border border-gray-200 rounded-xl shadow-xl z-50 overflow-hidden animate-fade-in">
+        <div className="absolute left-0 top-full mt-2 w-64 bg-white border border-gray-200 rounded-xl shadow-xl z-50 max-h-[calc(100dvh-9rem)] overflow-y-auto animate-fade-in">
           <div className="px-4 py-3 border-b border-gray-100">
             <p className="text-sm font-semibold text-gray-900 truncate">{name}</p>
             <p className="text-xs text-gray-500 truncate mb-2" dir="ltr">

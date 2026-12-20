@@ -106,7 +106,7 @@ export default function CandidatesTable({ candidates, job, onStatusChange, onTog
   }
 
   return (
-    <div className="overflow-x-auto">
+    <div className="relative overflow-x-auto">
       <table className="w-full text-sm border-collapse">
         {/* Head */}
         <thead>

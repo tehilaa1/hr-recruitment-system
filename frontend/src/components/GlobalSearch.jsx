@@ -138,7 +138,7 @@ export default function GlobalSearch() {
               {loading ? 'מחפש...' : `לא נמצאו מועמדים עבור "${trimmed}"`}
             </p>
           ) : (
-            <ul className="max-h-96 overflow-y-auto divide-y divide-gray-50">
+            <ul className="max-h-[min(24rem,calc(100dvh-9rem))] overflow-y-auto overscroll-contain divide-y divide-gray-50">
               {results.map((p, i) => {
                 const apps = p.applications ?? [];
                 const latest = apps[0];

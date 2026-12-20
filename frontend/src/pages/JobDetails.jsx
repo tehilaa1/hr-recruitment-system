@@ -59,7 +59,7 @@ function SectionCard({ title, subtitle, action, children }) {
 
 function LoadingPage() {
   return (
-    <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+    <div className="min-h-dvh bg-gray-50 flex items-center justify-center">
       <Loader2 className="h-8 w-8 text-blue-500 animate-spin" />
     </div>
   );
@@ -69,7 +69,7 @@ function LoadingPage() {
    the API answers 404 for both, without revealing which */
 function NotFoundPage() {
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-dvh bg-gray-50">
       <Navbar />
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
         <div className="max-w-md mx-auto bg-white rounded-2xl border border-gray-100 shadow-sm p-8 text-center">
@@ -95,7 +95,7 @@ function NotFoundPage() {
 
 function ErrorPage({ onRetry }) {
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col items-center justify-center gap-4">
+    <div className="min-h-dvh bg-gray-50 flex flex-col items-center justify-center gap-4">
       <p className="text-gray-500">שגיאה בטעינת הנתונים</p>
       <button
         onClick={onRetry}
@@ -268,7 +268,7 @@ export default function JobDetails() {
   if (fetchError) return <ErrorPage onRetry={fetchAll} />;
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-dvh bg-gray-50">
       <Navbar />
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">

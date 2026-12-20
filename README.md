@@ -471,7 +471,14 @@ python tests/test_tenant_isolation.py
 - `test_roles_sync.py`: the backend `VALID_ROLES` equals the frontend `ROLES` (same order).
 - `test_maternity_fields_sync.py`: the maternity Pydantic model fields equal the data fields in `maternityColumns.js`.
 
-There is currently no frontend test suite.
+Frontend tests (Vitest, with Firebase and the API stubbed):
+
+```bash
+cd frontend
+npm test
+```
+
+- `loginRedirect.test.jsx`: after signing in, the remembered page is reopened only for the user who was on it. Another user or the demo account lands on the home page.
 
 ---
 

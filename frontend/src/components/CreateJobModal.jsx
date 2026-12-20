@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { jobsApi } from '../api/client';
+import { modalBodyClass, modalOverlayClass, modalPanelClass } from './Modal';
 
 const INITIAL_FORM = {
   job_title: '',
@@ -97,12 +98,12 @@ export default function CreateJobModal({ onClose, onCreated }) {
 
   return (
     <div
-      className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4"
+      className={modalOverlayClass}
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
-      <div className="bg-white rounded-2xl w-full max-w-lg max-h-[92vh] flex flex-col shadow-2xl">
+      <div className={`${modalPanelClass} max-w-lg`}>
         {/* Modal header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
+        <div className="flex-shrink-0 flex items-center justify-between px-6 py-4 border-b border-gray-100">
           <h2 className="text-lg font-bold text-gray-900">משרה חדשה</h2>
           <button
             onClick={onClose}
@@ -115,7 +116,7 @@ export default function CreateJobModal({ onClose, onCreated }) {
         {/* Modal body */}
         <form
           onSubmit={handleSubmit}
-          className="overflow-y-auto flex flex-col gap-5 px-6 py-5"
+          className={`${modalBodyClass} flex flex-col gap-5`}
         >
           {/* Job title */}
           <div>
@@ -207,7 +208,7 @@ export default function CreateJobModal({ onClose, onCreated }) {
         </form>
 
         {/* Modal footer */}
-        <div className="flex gap-3 px-6 py-4 border-t border-gray-100">
+        <div className="flex-shrink-0 flex gap-3 px-6 py-4 border-t border-gray-100">
           <button
             type="button"
             onClick={onClose}
