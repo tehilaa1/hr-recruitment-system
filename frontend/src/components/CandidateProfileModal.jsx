@@ -319,7 +319,7 @@ export default function CandidateProfileModal({ profile: initial, onClose, onCha
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/40 flex items-start justify-center p-4 pt-20 overflow-y-auto"
+      className="fixed inset-0 z-50 bg-black/40 flex items-start justify-center p-4 pt-20 pb-safe-4 overflow-y-auto overscroll-contain"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <div

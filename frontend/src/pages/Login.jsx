@@ -3,6 +3,7 @@ import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { AlertTriangle, Briefcase, FlaskConical, Loader2, LogIn } from 'lucide-react';
 import { firebaseErrorMessage, useAuth } from '../auth/AuthContext';
 import { isFirebaseConfigured } from '../firebase';
+import { loginRedirectPath } from '../utils/loginRedirect';
 
 // Public demo account (sandbox workspace with sample data). Both values end up in the
 // built JS bundle — that's intended: the account is shared and holds only fake data.
@@ -14,26 +15,21 @@ const inputClass =
   'w-full border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition';
 
 export default function Login() {
-  const { profile, loading, authError, login } = useAuth();
+  const { profile, lastUserId, isDemo, loading, authError, login } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  // The demo always starts on the home page: the remembered page belongs to whoever was
-  // signed in before (e.g. one of their jobs), which the demo workspace can't see.
-  const [demoSignIn, setDemoSignIn] = useState(false);
 
-  // Already signed in and authorized → go where the user was heading
+  // Already signed in and authorized → go where this user was heading
   if (profile) {
-    const from = demoSignIn ? null : location.state?.from;
-    return <Navigate to={from ? `${from.pathname}${from.search ?? ''}` : '/'} replace />;
+    return <Navigate to={loginRedirectPath({ state: location.state, userId: lastUserId, isDemo })} replace />;
   }
 
-  const signIn = async (signInEmail, signInPassword, isDemo = false) => {
+  const signIn = async (signInEmail, signInPassword) => {
     setSubmitting(true);
-    setDemoSignIn(isDemo);
     try {
       await login(signInEmail, signInPassword);
       // On success, AuthProvider checks authorization and this page redirects
@@ -51,8 +47,7 @@ export default function Login() {
       setError('יש להזין מייל וסיסמה');
       return;
     }
-    // Typing the demo credentials by hand counts as the demo too
-    signIn(email, password, Boolean(DEMO_EMAIL) && email.trim().toLowerCase() === DEMO_EMAIL.toLowerCase());
+    signIn(email, password);
   };
 
   // Fills in the shared demo credentials (visible to the user) and signs in
@@ -60,7 +55,7 @@ export default function Login() {
     setError('');
     setEmail(DEMO_EMAIL);
     setPassword(DEMO_PASSWORD);
-    signIn(DEMO_EMAIL, DEMO_PASSWORD, true);
+    signIn(DEMO_EMAIL, DEMO_PASSWORD);
   };
 
   // SMS-verified reset flow; carries over the email typed here
@@ -71,7 +66,7 @@ export default function Login() {
   const shownError = error || authError;
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 via-gray-50 to-pink-50 flex items-center justify-center p-4">
+    <div className="min-h-dvh bg-gradient-to-br from-blue-50 via-gray-50 to-pink-50 flex items-center justify-center p-4">
       <div className="w-full max-w-sm">
         <div className="flex flex-col items-center mb-8">
           <div className="bg-blue-600 text-white p-3 rounded-2xl shadow-lg shadow-blue-200 mb-4">

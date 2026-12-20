@@ -17,6 +17,8 @@ const AuthContext = createContext(null);
  */
 export function AuthProvider({ children }) {
   const [profile, setProfile] = useState(null); // { email, display_name, role, tenant_id, is_demo, ... }
+  // Firebase uid of the current user, kept after sign-out: tells whose page /login remembers
+  const [lastUserId, setLastUserId] = useState(null);
   const [loading, setLoading] = useState(Boolean(auth));
   const [authError, setAuthError] = useState('');
 
@@ -28,6 +30,7 @@ export function AuthProvider({ children }) {
         setLoading(false);
         return;
       }
+      setLastUserId(firebaseUser.uid);
       setLoading(true);
       try {
         const { data } = await authApi.me();
@@ -53,6 +56,7 @@ export function AuthProvider({ children }) {
   const value = useMemo(
     () => ({
       profile,
+      lastUserId,
       loading,
       authError,
       // The shared demo account never gets admin screens (the backend refuses them too)
@@ -65,7 +69,7 @@ export function AuthProvider({ children }) {
       logout: () => signOut(auth),
       resetPassword: (email) => sendPasswordResetEmail(auth, email.trim()),
     }),
-    [profile, loading, authError]
+    [profile, lastUserId, loading, authError]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

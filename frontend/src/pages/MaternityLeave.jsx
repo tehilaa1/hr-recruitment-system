@@ -382,7 +382,7 @@ export default function MaternityLeave() {
   const toggleQuickFilter = (key) => setQuickFilter((cur) => (cur === key ? null : key));
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-dvh bg-gray-50">
       <Navbar />
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">

@@ -1,27 +1,65 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronDown } from 'lucide-react';
 import { RECRUITMENT_STATUSES, STATUS_STYLES } from '../constants/statuses';
 
+const EDGE = 8; // min distance from the screen edges
+const GAP = 4; // between the badge and the menu
+
+/*
+ * The menu is rendered in <body> with a fixed position: inside the table it would be cut off
+ * by the table's overflow in the last rows. Opens upwards when there is more room there.
+ */
 export default function StatusSelect({ value, onChange, disabled = false }) {
   const [open, setOpen] = useState(false);
+  const [position, setPosition] = useState(null);
   const containerRef = useRef(null);
+  const menuRef = useRef(null);
   const style = STATUS_STYLES[value] ?? STATUS_STYLES['לא טופל'];
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setPosition(null);
+      return;
+    }
+    const button = containerRef.current.getBoundingClientRect();
+    const menu = menuRef.current;
+    const { clientWidth } = document.documentElement;
+    const below = window.innerHeight - button.bottom - GAP - EDGE;
+    const above = button.top - GAP - EDGE;
+    const openUp = menu.scrollHeight > below && above > below;
+    const maxRight = clientWidth - menu.offsetWidth - EDGE;
+    setPosition({
+      right: Math.max(EDGE, Math.min(clientWidth - button.right, maxRight)),
+      maxHeight: openUp ? above : below,
+      ...(openUp ? { bottom: window.innerHeight - button.top + GAP } : { top: button.bottom + GAP }),
+    });
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
+    const isInside = (target) =>
+      containerRef.current?.contains(target) || menuRef.current?.contains(target);
     const handler = (e) => {
-      if (containerRef.current && !containerRef.current.contains(e.target)) {
-        setOpen(false);
-      }
+      if (!isInside(e.target)) setOpen(false);
     };
+    // The menu doesn't move with the page, so scrolling anything but the menu closes it
+    const scrollHandler = (e) => {
+      if (!menuRef.current?.contains(e.target)) setOpen(false);
+    };
+    const close = () => setOpen(false);
     const keyHandler = (e) => {
       if (e.key === 'Escape') setOpen(false);
     };
     document.addEventListener('mousedown', handler);
     document.addEventListener('keydown', keyHandler);
+    window.addEventListener('scroll', scrollHandler, true);
+    window.addEventListener('resize', close);
     return () => {
       document.removeEventListener('mousedown', handler);
       document.removeEventListener('keydown', keyHandler);
+      window.removeEventListener('scroll', scrollHandler, true);
+      window.removeEventListener('resize', close);
     };
   }, [open]);
 
@@ -48,8 +86,12 @@ export default function StatusSelect({ value, onChange, disabled = false }) {
         <ChevronDown className={`h-3 w-3 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
 
-      {open && (
-        <div className="absolute top-full mt-1 bg-white border border-gray-200 rounded-xl shadow-xl z-50 min-w-[160px] overflow-hidden animate-fade-in">
+      {open && createPortal(
+        <div
+          ref={menuRef}
+          style={position ?? { top: 0, right: 0, visibility: 'hidden' }}
+          className="fixed bg-white border border-gray-200 rounded-xl shadow-xl z-50 min-w-[160px] overflow-y-auto overscroll-contain animate-fade-in"
+        >
           {RECRUITMENT_STATUSES.map((status) => {
             const s = STATUS_STYLES[status];
             return (
@@ -71,7 +113,8 @@ export default function StatusSelect({ value, onChange, disabled = false }) {
               </button>
             );
           })}
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
