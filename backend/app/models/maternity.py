@@ -30,6 +30,7 @@ def _blank_to_none(v):
 class MaternityLeaveBase(BaseModel):
     name: str = Field(..., min_length=1, max_length=200)
     phone: str = ""
+    company: str = Field("", max_length=200)  # employer / company name
     company_email: str = ""
     birth_date: Optional[date] = None
     baby_gender: Optional[BabyGender] = None
@@ -54,6 +55,7 @@ class MaternityLeaveUpdate(BaseModel):
 
     name: Optional[str] = Field(None, min_length=1, max_length=200)
     phone: Optional[str] = None
+    company: Optional[str] = Field(None, max_length=200)
     company_email: Optional[str] = None
     birth_date: Optional[date] = None
     baby_gender: Optional[BabyGender] = None
@@ -88,6 +90,7 @@ class MaternityLeaveResponse(MaternityLeaveBase):
 TEMPLATE_PLACEHOLDERS: tuple[str, ...] = (
     "name",
     "phone",
+    "company",
     "company_email",
     "birth_date",
     "baby_gender",

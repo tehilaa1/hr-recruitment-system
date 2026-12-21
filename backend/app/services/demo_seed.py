@@ -381,23 +381,23 @@ def _maternity(today: date) -> list[dict]:
 
     records = [
         MaternityLeaveCreate(
-            name="אורית שמעוני", phone="050-7001001", company_email="orit.s@example.com",
+            name="אורית שמעוני", company="אופק טכנולוגיות", phone="050-7001001", company_email="orit.s@example.com",
             birth_date=d(-20), baby_gender="בת", expected_return_date=d(85),
             gift_address="רחוב הרצל 12, רמת גן", delivery_contact_name="דוד שמעוני",
             delivery_contact_phone="052-7001002", notes="מעדיפה שליחות בשעות הבוקר",
         ),
         MaternityLeaveCreate(
-            name="סיון אלמוג", phone="054-7002001", company_email="sivan.a@example.com",
+            name="סיון אלמוג", company="אופק טכנולוגיות", phone="054-7002001", company_email="sivan.a@example.com",
             birth_date=d(-60), baby_gender="בן", expected_return_date=d(45),
             gift_address="שדרות בן גוריון 5, חיפה", attendance_updated=True,
         ),
         MaternityLeaveCreate(
-            name="רותם נחום", phone="053-7003001", company_email="rotem.n@example.com",
+            name="רותם נחום", company="גל מערכות", phone="053-7003001", company_email="rotem.n@example.com",
             birth_date=d(-150), baby_gender="בת", expected_return_date=d(-45),
             attendance_updated=True, is_completed=True, notes="חזרה לעבודה במשרה מלאה",
         ),
         MaternityLeaveCreate(
-            name="מאיה טל", phone="058-7004001", company_email="maya.t@example.com",
+            name="מאיה טל", company="גל מערכות", phone="058-7004001", company_email="maya.t@example.com",
             expected_return_date=d(120), notes="לידה צפויה בחודש הבא",
         ),
     ]

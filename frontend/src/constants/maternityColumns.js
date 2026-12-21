@@ -15,6 +15,7 @@
 export const MATERNITY_COLUMNS = [
   { key: 'name', label: 'שם', type: 'text', required: true, placeholder: 'שם מלא', tableWidth: 'min-w-[140px]' },
   { key: 'phone', label: 'טלפון', type: 'tel', placeholder: '050-0000000', tableWidth: 'min-w-[120px]' },
+  { key: 'company', label: 'חברה', type: 'text', placeholder: 'שם החברה / המעסיק', tableWidth: 'min-w-[130px]' },
   { key: 'company_email', label: 'מייל חברה', type: 'email', placeholder: 'name@company.com', tableWidth: 'min-w-[180px]' },
   { key: 'birth_date', label: 'תאריך לידה', type: 'date', tableWidth: 'min-w-[110px]' },
   // options must match BABY_GENDERS in backend/app/models/maternity.py

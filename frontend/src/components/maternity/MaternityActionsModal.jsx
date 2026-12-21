@@ -8,6 +8,7 @@ import {
   Loader2,
   Mail,
   MessageSquare,
+  MessageSquarePlus,
   RotateCcw,
   Save,
   Settings,
@@ -19,6 +20,8 @@ import {
   buildMaternityMessage,
   buildTeamsAnnouncement,
   copyToClipboard,
+  insertNoteIntoMessage,
+  messageHasNote,
 } from '../../utils/maternityTemplates';
 import Modal, { inputClass } from '../Modal';
 
@@ -57,6 +60,33 @@ function CopyButton({ text, label = 'העתקה' }) {
     >
       {copied ? <Check className="h-4 w-4 text-emerald-500" /> : <Copy className="h-4 w-4" />}
       {copied ? 'הועתק!' : label}
+    </button>
+  );
+}
+
+/*
+ * One click puts the employee's note into the message body (no copy-paste).
+ * Disabled when there is no note; shows "נוסף להודעה" once the body already
+ * contains it, so it can't be appended twice. The body stays editable.
+ */
+function AddNoteButton({ note, added, onAdd }) {
+  const hasNote = Boolean(note && note.trim());
+  const title = !hasNote ? 'אין הערה ברשומה' : added ? 'ההערה כבר מופיעה בהודעה' : `הוספה: ${note.trim()}`;
+  return (
+    <button
+      type="button"
+      onClick={onAdd}
+      disabled={!hasNote || added}
+      title={title}
+      aria-pressed={added}
+      className={`flex items-center gap-1.5 border px-3 py-2 rounded-xl text-sm font-medium transition-colors disabled:cursor-not-allowed ${
+        added
+          ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+          : 'border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-50 disabled:hover:bg-transparent'
+      }`}
+    >
+      {added ? <Check className="h-4 w-4" /> : <MessageSquarePlus className="h-4 w-4" />}
+      {added ? 'ההערה נוספה להודעה' : 'הוספת ההערה להודעה'}
     </button>
   );
 }
@@ -152,6 +182,12 @@ export default function MaternityActionsModal({ record, settings, onClose, onOpe
     setOverrides((prev) => ({
       ...prev,
       [messageType]: { ...(prev[messageType] ?? fresh), [field]: e.target.value },
+    }));
+  const noteAdded = messageHasNote(body, notes);
+  const addNoteToMessage = () =>
+    setOverrides((prev) => ({
+      ...prev,
+      [messageType]: { subject, body: insertNoteIntoMessage(body, notes) },
     }));
   const resetMessage = () =>
     setOverrides((prev) => {
@@ -266,6 +302,7 @@ export default function MaternityActionsModal({ record, settings, onClose, onOpe
               פתיחה ב-Outlook
             </button>
             <CopyButton text={body} label="העתקת התוכן" />
+            <AddNoteButton note={notes} added={noteAdded} onAdd={addNoteToMessage} />
             {edited && (
               <button
                 type="button"

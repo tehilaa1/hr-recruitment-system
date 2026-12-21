@@ -14,6 +14,7 @@ import { formatIsoDate } from '../constants/maternityColumns';
 export const TEMPLATE_PLACEHOLDERS = {
   name: 'שם העובדת',
   phone: 'טלפון',
+  company: 'שם החברה',
   company_email: 'מייל חברה',
   birth_date: 'תאריך לידה',
   baby_gender: 'בן / בת',
@@ -47,6 +48,7 @@ export const DEFAULT_TEMPLATES = {
     'שלום לכולם,',
     '',
     'שמחים לעדכן ש{name} ילדה. מזל טוב! 🎉',
+    'חברה: {company}',
     '',
     'בימים הקרובים נדבר איתה כדי לקבל את כל הפרטים, ונעדכן אתכם בהמשך.',
     '',
@@ -60,6 +62,7 @@ export const DEFAULT_TEMPLATES = {
     '',
     'פרטי העובדת:',
     '• שם: {name}',
+    '• חברה: {company}',
     '• תאריך לידה: {birth_date}',
     '• הרך הנולד: {baby_gender}',
     '• תאריך חזרה משוער: {expected_return_date}',
@@ -82,10 +85,14 @@ export const DEFAULT_TEMPLATES = {
     '',
     'מאחלים ל{name} ולכל המשפחה המון מזל טוב, בריאות, נחת ושמחה 💐',
     'מחכים לראותך בחזרה! {baby_heart}',
+    'באהבה, מכל הצוות ב{company}',
   ].join('\n'),
 };
 
 const orDash = (v) => (v && String(v).trim()) || '—';
+
+/* One-line value: collapse line breaks / repeated spaces (e.g. a pasted company name) */
+const oneLine = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
 
 /* "בנה" / "בתה" / "התינוק/ת" — for phrases like "הולדת בנה של דנה" */
 const babyPhrase = (gender) => (gender === 'בן' ? 'בנה' : gender === 'בת' ? 'בתה' : 'התינוק/ת');
@@ -96,6 +103,7 @@ export function templateValues(record) {
   return {
     name: orDash(r.name),
     phone: orDash(r.phone),
+    company: orDash(oneLine(r.company)),
     company_email: orDash(r.company_email),
     birth_date: orDash(formatIsoDate(r.birth_date)),
     baby_gender: orDash(r.baby_gender),
@@ -126,41 +134,74 @@ export const effectiveTemplate = (settings, key) =>
 const NOTES_PLACEHOLDER = '{notes}';
 const OTHER_PLACEHOLDER_RE = /\{\w+\}/;
 
+/* Optional fields: shown in messages only when filled in */
+const OPTIONAL_FIELDS = ['notes', 'company'];
+const isFilled = (v) => Boolean(v && String(v).trim());
+
+/* Drop an empty optional {placeholder}: a line whose only placeholder it is
+   (e.g. "חברה: {company}") is removed; on a line with other placeholders too,
+   only the placeholder itself is removed, so e.g. "{name} {notes}" keeps the name */
+function dropPlaceholder(text, placeholder) {
+  const lines = text.split('\n');
+  const kept = lines.flatMap((line) => {
+    if (!line.includes(placeholder)) return [line];
+    const rest = line.split(placeholder).join('');
+    return OTHER_PLACEHOLDER_RE.test(rest) ? [rest.trimEnd()] : [];
+  });
+  if (kept.length === lines.length) return kept.join('\n');
+  return kept.join('\n').replace(/\n{3,}/g, '\n\n'); // don't leave a double gap where the line was
+}
+
 /*
- * Notes ("הערות") are optional, so they appear in the full-details message only
- * when filled in:
- *   - empty notes  -> a line whose only placeholder is {notes} (e.g. "הערות: {notes}")
- *                     is dropped; on a line with other placeholders too, only
- *                     {notes} itself is removed, so e.g. "{name} {notes}" keeps the name
- *   - filled notes -> rendered where {notes} is; a custom template without
- *                     {notes} gets them appended as a "הערות:" section
+ * Optional fields (notes "הערות", company "חברה") appear in messages only when
+ * filled in:
+ *   - empty  -> see dropPlaceholder above
+ *   - filled -> rendered where the placeholder is; with appendIfMissing, a
+ *               custom template without {notes} gets the notes appended as a
+ *               "הערות:" section
  */
-export function withNotesHandling(template, record, { appendIfMissing = false } = {}) {
-  const text = String(template ?? '');
-  const hasNotes = Boolean(record?.notes && String(record.notes).trim());
-  if (!hasNotes) {
-    const lines = text.split('\n');
-    const kept = lines.flatMap((line) => {
-      if (!line.includes(NOTES_PLACEHOLDER)) return [line];
-      const rest = line.split(NOTES_PLACEHOLDER).join('');
-      return OTHER_PLACEHOLDER_RE.test(rest) ? [rest.trimEnd()] : [];
-    });
-    if (kept.length === lines.length) return kept.join('\n');
-    return kept.join('\n').replace(/\n{3,}/g, '\n\n'); // don't leave a double gap where the line was
+export function withOptionalFields(template, record, { appendIfMissing = false } = {}) {
+  let text = String(template ?? '');
+  for (const key of OPTIONAL_FIELDS) {
+    if (!isFilled(record?.[key])) text = dropPlaceholder(text, `{${key}}`);
   }
-  if (appendIfMissing && !text.includes(NOTES_PLACEHOLDER)) {
+  if (appendIfMissing && isFilled(record?.notes) && !text.includes(NOTES_PLACEHOLDER)) {
     return `${text.trimEnd()}\n\nהערות: ${NOTES_PLACEHOLDER}`;
   }
   return text;
+}
+
+/* "הוספת ההערה להודעה": is the note already in the message text? */
+export const messageHasNote = (body, note) =>
+  isFilled(note) && String(body ?? '').includes(String(note).trim());
+
+const SIGN_OFF_RE = /^\s*(תודה|בברכה|תודה רבה)[,.!]?\s*$/;
+
+/*
+ * Insert the note as a "הערות:" line into an (possibly hand-edited) message:
+ * before a trailing sign-off such as "תודה," when there is one, otherwise at
+ * the end. A message that already contains the note is returned unchanged.
+ */
+export function insertNoteIntoMessage(body, note) {
+  const text = String(body ?? '');
+  if (!isFilled(note) || messageHasNote(text, note)) return text;
+  const noteBlock = `הערות: ${String(note).trim()}`;
+  const lines = text.replace(/\s+$/, '').split('\n');
+  const last = lines.length - 1;
+  if (last > 0 && SIGN_OFF_RE.test(lines[last])) {
+    const before = lines.slice(0, last).join('\n').replace(/\s+$/, '');
+    return `${before}\n\n${noteBlock}\n\n${lines[last]}`;
+  }
+  return lines.join('\n') ? `${lines.join('\n')}\n\n${noteBlock}` : noteBlock;
 }
 
 /* Email for one of MESSAGE_TYPES ("initial" | "full") */
 export function buildMaternityMessage(type, record, settings) {
   const notesOpts = { appendIfMissing: type === 'full' };
   return {
-    subject: renderTemplate(withNotesHandling(effectiveTemplate(settings, `${type}_subject`), record), record),
+    subject: renderTemplate(withOptionalFields(effectiveTemplate(settings, `${type}_subject`), record), record),
     body: renderTemplate(
-      withNotesHandling(effectiveTemplate(settings, `${type}_body`), record, notesOpts),
+      withOptionalFields(effectiveTemplate(settings, `${type}_body`), record, notesOpts),
       record
     ),
   };
@@ -168,7 +209,7 @@ export function buildMaternityMessage(type, record, settings) {
 
 /* Celebratory announcement for the general Teams channel */
 export const buildTeamsAnnouncement = (record, settings) =>
-  renderTemplate(effectiveTemplate(settings, 'teams_announcement'), record);
+  renderTemplate(withOptionalFields(effectiveTemplate(settings, 'teams_announcement'), record), record);
 
 /* Clipboard with a fallback for older browsers / non-secure contexts */
 export async function copyToClipboard(text) {

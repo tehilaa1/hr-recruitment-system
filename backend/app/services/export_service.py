@@ -48,6 +48,7 @@ CANDIDATE_COLUMNS: tuple[Column, ...] = (
 MATERNITY_EXPORT_COLUMNS: tuple[Column, ...] = (
     Column("name", "שם העובדת", 22),
     Column("phone", "טלפון", 16, "text"),
+    Column("company", "חברה", 22, "text"),
     Column("company_email", "מייל חברה", 30, "text"),
     Column("birth_date", "תאריך לידה", 14, "date"),
     Column("expected_return_date", "תאריך חזרה לעבודה", 18, "date"),
