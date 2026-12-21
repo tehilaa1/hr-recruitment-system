@@ -12,6 +12,7 @@ import { inputClass } from '../Modal';
 const SAMPLE_RECORD = {
   name: 'דנה לוי',
   phone: '050-1234567',
+  company: 'החברה בע״מ',
   company_email: 'dana@company.com',
   birth_date: '2026-03-01',
   baby_gender: 'בת',

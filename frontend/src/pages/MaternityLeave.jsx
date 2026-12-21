@@ -349,7 +349,7 @@ export default function MaternityLeave() {
     const quick = quickFilterByKey[quickFilter];
     let matching = q
       ? records.filter((r) =>
-          [r.name, r.phone, r.company_email, r.notes].some((v) => String(v || '').toLowerCase().includes(q))
+          [r.name, r.phone, r.company, r.company_email, r.notes].some((v) => String(v || '').toLowerCase().includes(q))
         )
       : records;
     if (quick) {
