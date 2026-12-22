@@ -70,6 +70,8 @@ class Settings(BaseSettings):
     MAINTENANCE_SUBMIT_WINDOW_SECONDS: int = 600  # ... per 10 minutes
     MAINTENANCE_SUBMITS_PER_LINK_DAILY: int = 300  # all submissions through one workspace link per day
     MAINTENANCE_VIEWS_PER_IP_PER_MINUTE: int = 60
+    MAINTENANCE_PHOTOS_PER_IP: int = 30          # photo uploads per IP per submit window
+    MAINTENANCE_PHOTOS_PER_LINK_DAILY: int = 300
     # Proxies in front of the app that append to X-Forwarded-For (Render = 1).
     # 0 = use the socket address (local development without a proxy).
     TRUSTED_PROXY_HOPS: int = 1

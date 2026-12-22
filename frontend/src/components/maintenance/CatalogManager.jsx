@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Eye, EyeOff, Loader2, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-react';
+import { Check, Eye, EyeOff, Languages, Loader2, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { apiErrorMessage, maintenanceApi } from '../../api/client';
 import { KIND_THEME, MAX_NAME_LENGTH } from '../../constants/maintenance';
 import { suggestIcon } from '../../utils/maintenanceIcons';
@@ -90,6 +90,10 @@ function IconPicker({ value, onChange, library, kind, name }) {
 
 function ItemForm({ initial, kind, library, onSave, onCancel, saving }) {
   const [name, setName] = useState(initial?.name || '');
+  // English name on the employees' page; empty = translated automatically from the Hebrew name
+  const [nameEn, setNameEn] = useState(initial?.name_en || '');
+  // The current automatic translation only fits while the Hebrew name is unchanged
+  const autoEn = initial && name.trim() === initial.name ? initial.name_en_auto : '';
   // Editing keeps the current icon; a new item starts on "automatic"
   const [icon, setIcon] = useState(initial?.icon || '');
   const shown = icon || suggestIcon(name, kind, library);
@@ -98,7 +102,7 @@ function ItemForm({ initial, kind, library, onSave, onCancel, saving }) {
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        if (name.trim()) onSave({ name: name.trim(), icon });
+        if (name.trim()) onSave({ name: name.trim(), name_en: nameEn.trim(), icon });
       }}
       className={`border-2 rounded-2xl p-3 space-y-3 animate-fade-in ${theme.card}`}
     >
@@ -114,6 +118,26 @@ function ItemForm({ initial, kind, library, onSave, onCancel, saving }) {
           placeholder={kind === 'supply' ? 'שם המוצר, למשל: קפה' : 'שם התקלה, למשל: מקרר'}
           className={`flex-1 bg-white border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 ${theme.focus}`}
         />
+      </div>
+      <div>
+        <label className="flex items-center gap-1 text-[11px] font-semibold text-gray-500 mb-1">
+          <Languages className="h-3.5 w-3.5" />
+          שם באנגלית (לא חובה)
+        </label>
+        <input
+          dir="ltr"
+          lang="en"
+          value={nameEn}
+          onChange={(e) => setNameEn(e.target.value)}
+          maxLength={MAX_NAME_LENGTH}
+          placeholder={autoEn || 'Translated automatically'}
+          className={`w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm text-left placeholder:text-gray-400 focus:outline-none focus:ring-2 ${theme.focus}`}
+        />
+        <p className="text-[11px] text-gray-400 mt-1">
+          {autoEn
+            ? 'משאירים ריק? יוצג התרגום האוטומטי שמופיע בשדה.'
+            : 'משאירים ריק? השם יתורגם אוטומטית לעובדות שבוחרות באנגלית.'}
+        </p>
       </div>
       <IconPicker value={icon} onChange={setIcon} library={library} kind={kind} name={name} />
       <div className="flex gap-2 justify-end">
@@ -200,9 +224,21 @@ function KindColumn({ kind, items, library, onCreate, onUpdate, onRemove }) {
               <span className={`h-10 w-10 flex-shrink-0 rounded-xl flex items-center justify-center text-xl ${item.active ? kind.tile : 'bg-gray-100 grayscale'}`}>
                 {item.icon}
               </span>
-              <span className="flex-1 text-sm font-medium text-gray-800 truncate">
-                {item.name}
-                {!item.active && <span className="mr-2 text-[11px] text-gray-400">(מוסתר)</span>}
+              <span className="flex-1 min-w-0">
+                <span className="block text-sm font-medium text-gray-800 truncate">
+                  {item.name}
+                  {!item.active && <span className="mr-2 text-[11px] text-gray-400">(מוסתר)</span>}
+                </span>
+                {(item.name_en || item.name_en_auto) && (
+                  <span
+                    dir="ltr"
+                    className="block text-[11px] text-gray-400 truncate text-right"
+                    title={item.name_en ? 'שם באנגלית' : 'תרגום אוטומטי'}
+                  >
+                    {item.name_en || item.name_en_auto}
+                    {!item.name_en && ' ✨'}
+                  </span>
+                )}
               </span>
               <button
                 type="button"

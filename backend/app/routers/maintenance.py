@@ -2,6 +2,8 @@
 
 Public — no login, identified only by the workspace's link token:
     GET  /api/public/maintenance/{token}           offices + active catalog buttons
+    POST /api/public/maintenance/{token}/photos    upload one item photo (write-only),
+                                                   then send its id in the report
     POST /api/public/maintenance/{token}/reports   submit a report (write-only)
 
 The public endpoints are rate-limited per IP and per link, return no stored
@@ -14,21 +16,24 @@ Members only (mounted with require_member in main.py):
     /api/maintenance/catalog[/{id}]
     /api/maintenance/shopping[/{id}/purchased | /{id}/add-to-catalog | /purchase-all]
     /api/maintenance/issues[/{id}]
+    /api/maintenance/photos/{id}                   a reported item's photo
 """
 from __future__ import annotations
 
 import asyncio
 import logging
 from functools import lru_cache
-from typing import Annotated, Optional
+from typing import Annotated, Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
+from fastapi import (APIRouter, BackgroundTasks, Depends, File, HTTPException, Path, Query, Request, Response,
+                     UploadFile)
 from fastapi import status as http_status
 
 from app.config import get_settings
-from app.dependencies import get_maintenance_store
+from app.dependencies import get_maintenance_store, get_name_translator
 from app.models.maintenance import (
     DOC_ID_PATTERN,
+    MAX_PHOTO_BYTES,
     OFFICES,
     CatalogItem,
     CatalogItemCreate,
@@ -39,6 +44,7 @@ from app.models.maintenance import (
     MaintenanceLink,
     Office,
     PublicCatalog,
+    PublicPhotoResult,
     PublicReport,
     PublicReportResult,
     PurchasedResult,
@@ -48,10 +54,15 @@ from app.security import AuthUser
 from app.services import rate_limit
 from app.services.maintenance_icons import DEFAULT_ICONS, HEBREW_PREFIXES, ICON_CATEGORIES, ICON_LIBRARY
 from app.services.maintenance_store import MaintenanceStore
+from app.services.maintenance_translate import Translator, auto_name_en, english_name, translate_missing
 
 logger = logging.getLogger(__name__)
 
 Store = Annotated[MaintenanceStore, Depends(get_maintenance_store)]
+NameTranslator = Annotated[Optional[Translator], Depends(get_name_translator)]
+# How long the public page waits for missing English names before answering without them
+# (the translation still finishes in the background and is used from the next load on)
+TRANSLATE_WAIT_SECONDS = 8
 DocIdPath = Annotated[str, Path(pattern=DOC_ID_PATTERN)]
 # Loose check only; the real validation is the lookup (unknown → 404)
 TokenPath = Annotated[str, Path(min_length=1, max_length=200)]
@@ -74,7 +85,21 @@ def limiters() -> dict[str, rate_limit.SlidingWindowLimiter]:
         "submit_ip": rate_limit.SlidingWindowLimiter(
             s.MAINTENANCE_SUBMITS_PER_IP, s.MAINTENANCE_SUBMIT_WINDOW_SECONDS),
         "submit_link": rate_limit.SlidingWindowLimiter(s.MAINTENANCE_SUBMITS_PER_LINK_DAILY, 24 * 3600),
+        "photo_ip": rate_limit.SlidingWindowLimiter(
+            s.MAINTENANCE_PHOTOS_PER_IP, s.MAINTENANCE_SUBMIT_WINDOW_SECONDS),
+        "photo_link": rate_limit.SlidingWindowLimiter(s.MAINTENANCE_PHOTOS_PER_LINK_DAILY, 24 * 3600),
     }
+
+
+def detect_photo_type(data: bytes) -> Optional[str]:
+    """The photo's real type from its first bytes (the browser's MIME type is never trusted)."""
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
 
 
 async def _tenant_for(store: MaintenanceStore, token: str) -> str:
@@ -85,15 +110,43 @@ async def _tenant_for(store: MaintenanceStore, token: str) -> str:
 
 
 @public_router.get("/{token}", response_model=PublicCatalog)
-async def public_catalog(token: TokenPath, request: Request, store: Store):
+async def public_catalog(token: TokenPath, request: Request, store: Store, translator: NameTranslator,
+                         lang: Literal["he", "en"] = Query("he")):
     rate_limit.enforce(limiters()["view"], rate_limit.client_ip(request))
     tenant = await _tenant_for(store, token)
     await asyncio.to_thread(store.ensure_seeded, tenant)
     items = await asyncio.to_thread(store.list_catalog, tenant, True)
-    pick = lambda kind: [  # noqa: E731 — only id/name/icon leave the server
-        {"id": i["id"], "name": i["name"], "icon": i["icon"]} for i in items if i.get("kind") == kind
+    fresh: dict[str, str] = {}
+    if lang == "en":
+        try:
+            fresh = await asyncio.wait_for(
+                asyncio.to_thread(translate_missing, store, tenant, items, translator), TRANSLATE_WAIT_SECONDS)
+        except asyncio.TimeoutError:
+            logger.info("Catalog translation still running (tenant %s); answering in Hebrew for now", tenant)
+    pick = lambda kind: [  # noqa: E731 — only id/name/name_en/icon leave the server
+        {"id": i["id"], "name": i["name"], "name_en": fresh.get(i["id"]) or english_name(i), "icon": i["icon"]}
+        for i in items if i.get("kind") == kind
     ]
     return {"offices": OFFICES, "supplies": pick("supply"), "issues": pick("issue")}
+
+
+@public_router.post("/{token}/photos", response_model=PublicPhotoResult,
+                    status_code=http_status.HTTP_201_CREATED)
+async def public_upload_photo(token: TokenPath, request: Request, store: Store,
+                              file: UploadFile = File(...)):
+    ip = rate_limit.client_ip(request)
+    rate_limit.enforce(limiters()["view"], ip)
+    tenant = await _tenant_for(store, token)
+    rate_limit.enforce(limiters()["photo_ip"], ip)
+    rate_limit.enforce(limiters()["photo_link"], tenant)
+    data = await file.read(MAX_PHOTO_BYTES + 1)
+    if len(data) > MAX_PHOTO_BYTES:
+        raise HTTPException(http_status.HTTP_413_CONTENT_TOO_LARGE, "התמונה גדולה מדי")
+    content_type = detect_photo_type(data)
+    if content_type is None:
+        raise HTTPException(http_status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "אפשר לצרף רק תמונה (JPG, PNG או WEBP)")
+    photo_id = await asyncio.to_thread(store.save_photo, tenant, content_type, data)
+    return {"id": photo_id}
 
 
 @public_router.post("/{token}/reports", response_model=PublicReportResult,
@@ -141,24 +194,36 @@ async def icon_library(user: AuthUser):
 # --- Catalog ---
 
 
+def _admin_item(item: dict) -> dict:
+    """A catalog item for the admin screen, with its current automatic English name."""
+    return {**item, "name_en": item.get("name_en") or "", "name_en_auto": auto_name_en(item)}
+
+
 @router.get("/catalog", response_model=list[CatalogItem])
-async def list_catalog(user: AuthUser, store: Store):
+async def list_catalog(user: AuthUser, store: Store, background: BackgroundTasks, translator: NameTranslator):
     await asyncio.to_thread(store.ensure_seeded, user.tenant_id)
-    return await asyncio.to_thread(store.list_catalog, user.tenant_id)
+    items = await asyncio.to_thread(store.list_catalog, user.tenant_id)
+    # Items from before English names existed get translated once, after this response
+    background.add_task(translate_missing, store, user.tenant_id, items, translator)
+    return [_admin_item(i) for i in items]
 
 
 @router.post("/catalog", response_model=CatalogItem, status_code=http_status.HTTP_201_CREATED)
-async def create_catalog_item(payload: CatalogItemCreate, user: AuthUser, store: Store):
+async def create_catalog_item(payload: CatalogItemCreate, user: AuthUser, store: Store,
+                              background: BackgroundTasks, translator: NameTranslator):
     await asyncio.to_thread(store.ensure_seeded, user.tenant_id)
     try:
-        return await asyncio.to_thread(
-            store.create_catalog_item, user.tenant_id, payload.kind, payload.name, payload.icon)
+        item = await asyncio.to_thread(
+            store.create_catalog_item, user.tenant_id, payload.kind, payload.name, payload.icon, payload.name_en)
     except ValueError as exc:
         raise HTTPException(http_status.HTTP_409_CONFLICT, str(exc))
+    background.add_task(translate_missing, store, user.tenant_id, [item], translator)
+    return _admin_item(item)
 
 
 @router.patch("/catalog/{item_id}", response_model=CatalogItem)
-async def update_catalog_item(item_id: DocIdPath, payload: CatalogItemUpdate, user: AuthUser, store: Store):
+async def update_catalog_item(item_id: DocIdPath, payload: CatalogItemUpdate, user: AuthUser, store: Store,
+                              background: BackgroundTasks, translator: NameTranslator):
     data = payload.model_dump(exclude_unset=True)
     if not data:
         raise HTTPException(http_status.HTTP_422_UNPROCESSABLE_ENTITY, "No fields to update")
@@ -168,7 +233,8 @@ async def update_catalog_item(item_id: DocIdPath, payload: CatalogItemUpdate, us
         raise HTTPException(http_status.HTTP_409_CONFLICT, str(exc))
     if result is None:
         raise HTTPException(http_status.HTTP_404_NOT_FOUND, "Item not found")
-    return result
+    background.add_task(translate_missing, store, user.tenant_id, [result], translator)
+    return _admin_item(result)
 
 
 @router.delete("/catalog/{item_id}", status_code=http_status.HTTP_204_NO_CONTENT)
@@ -199,7 +265,8 @@ async def mark_purchased(entry_id: DocIdPath, user: AuthUser, store: Store):
 
 
 @router.post("/shopping/{entry_id}/add-to-catalog", response_model=ShoppingEntry)
-async def add_entry_to_catalog(entry_id: DocIdPath, user: AuthUser, store: Store):
+async def add_entry_to_catalog(entry_id: DocIdPath, user: AuthUser, store: Store,
+                               background: BackgroundTasks, translator: NameTranslator):
     """Turn a free-text item into a permanent catalog button (icon chosen automatically)."""
     entry = await asyncio.to_thread(store.get_shopping_entry, user.tenant_id, entry_id)
     if entry is None:
@@ -213,6 +280,7 @@ async def add_entry_to_catalog(entry_id: DocIdPath, user: AuthUser, store: Store
             raise HTTPException(http_status.HTTP_409_CONFLICT, str(exc))
     elif not item.get("active", True):
         item = await asyncio.to_thread(store.update_catalog_item, user.tenant_id, item["id"], {"active": True})
+    background.add_task(translate_missing, store, user.tenant_id, [item], translator)
     result = await asyncio.to_thread(store.link_entry_to_catalog, user.tenant_id, entry_id, item)
     if result is None:
         raise HTTPException(http_status.HTTP_404_NOT_FOUND, "הפריט כבר לא ברשימה")
@@ -242,3 +310,20 @@ async def update_issue(issue_id: DocIdPath, payload: IssueUpdate, user: AuthUser
 async def delete_issue(issue_id: DocIdPath, user: AuthUser, store: Store):
     if not await asyncio.to_thread(store.delete_issue, user.tenant_id, issue_id):
         raise HTTPException(http_status.HTTP_404_NOT_FOUND, "Issue not found")
+
+
+# ------------------------------------------------------------------ #
+# Photos of reported items                                             #
+# ------------------------------------------------------------------ #
+
+
+@router.get("/photos/{photo_id}")
+async def get_photo(photo_id: DocIdPath, user: AuthUser, store: Store):
+    photo = await asyncio.to_thread(store.get_photo, user.tenant_id, photo_id)
+    if photo is None:
+        raise HTTPException(http_status.HTTP_404_NOT_FOUND, "התמונה לא נמצאה")
+    return Response(
+        content=photo["data"],
+        media_type=photo["content_type"],
+        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=86400"},
+    )
