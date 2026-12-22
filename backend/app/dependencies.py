@@ -38,6 +38,14 @@ def get_gemini_service() -> GeminiService:
     )
 
 
+def get_name_translator():
+    """Hebrew → English translation of catalog item names (the public page's English
+    mode), or None when no AI key is configured: names then stay in Hebrew."""
+    if not get_settings().GEMINI_API_KEY:
+        return None
+    return get_gemini_service().translate_names
+
+
 @lru_cache()
 def get_sms_sender() -> SmsSender:
     return build_sms_sender(get_settings())

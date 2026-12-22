@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app.dependencies import get_firestore_service  # noqa: E402
+from app.dependencies import get_firestore_service, get_name_translator  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models.maintenance import ISSUE_STATUSES, OFFICES, clean_text  # noqa: E402
 from app.routers import maintenance as maintenance_router  # noqa: E402
@@ -28,7 +28,7 @@ from fake_firestore import fake_service  # noqa: E402
 A, B = "tenant-a", "tenant-b"
 FRONTEND_SRC = BACKEND_DIR.parent / "frontend" / "src"
 MAINT_COLLECTIONS = {"maintenance_config", "maintenance_links", "maintenance_catalog",
-                     "maintenance_shopping", "maintenance_issues"}
+                     "maintenance_shopping", "maintenance_issues", "maintenance_photos"}
 
 
 def _verify(token: str) -> dict:
@@ -42,6 +42,15 @@ class World:
         self.fake, self.db = fake_service()
         app.dependency_overrides.clear()
         app.dependency_overrides[get_firestore_service] = lambda: self.db
+        # Never the real Gemini: a fake that records its calls (set .translate to change behaviour)
+        self.translated: list[list[str]] = []
+        self.translate = lambda names: [f"EN:{n}" for n in names]
+
+        def translator(names):
+            self.translated.append(list(names))
+            return self.translate(names)
+
+        app.dependency_overrides[get_name_translator] = lambda: translator
         auth_service.verify_id_token = _verify
         for lim in maintenance_router.limiters().values():
             lim.reset()
@@ -80,8 +89,8 @@ def test_public_link_needs_valid_token_and_no_login():
     assert set(cat) == {"offices", "supplies", "issues"}
     assert cat["offices"] == OFFICES
     assert len(cat["supplies"]) + len(cat["issues"]) == len(DEFAULT_CATALOG)
-    # Only id/name/icon of each button leave the server
-    assert all(set(i) == {"id", "name", "icon"} for i in cat["supplies"] + cat["issues"])
+    # Only id/name/name_en/icon of each button leave the server
+    assert all(set(i) == {"id", "name", "name_en", "icon"} for i in cat["supplies"] + cat["issues"])
     for bad in ("x", "a" * 32, "..%2F..%2Fusers", token[:-1] + ("A" if token[-1] != "A" else "B")):
         assert w.public.get(f"/api/public/maintenance/{bad}").status_code == 404
         assert w.submit(bad, [{"kind": "supply", "name": "קפה"}]).status_code == 404
@@ -104,7 +113,7 @@ def test_public_router_never_gets_the_full_database():
     assert "FirestoreService" not in src and "get_firestore_service" not in src
     store_src = (BACKEND_DIR / "app/services/maintenance_store.py").read_text(encoding="utf-8")
     used = set(re.findall(r'collection\((?:self\.)?([A-Z_]+|"[^"]+")\)', store_src))
-    assert used <= {"CONFIG", "LINKS", "CATALOG", "SHOPPING", "ISSUES", "name"}, used
+    assert used <= {"CONFIG", "LINKS", "CATALOG", "SHOPPING", "ISSUES", "PHOTOS", "name"}, used
 
 
 def test_public_writes_touch_only_maintenance_collections():
@@ -424,3 +433,234 @@ def test_frontend_text_limits_match():
     assert re.search(r"MAX_TEXT_LENGTH\s*=\s*150\b", js)
     assert re.search(r"MAX_NAME_LENGTH\s*=\s*40\b", js)
     assert re.search(r"MAX_REPORTER_LENGTH\s*=\s*40\b", js)
+
+
+# ------------------------------------------------------------------ #
+# Item photos                                                          #
+# ------------------------------------------------------------------ #
+
+JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 200
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 200
+
+
+def _upload(w, token, data=JPEG, name="p.jpg"):
+    return w.public.post(f"/api/public/maintenance/{token}/photos",
+                         files={"file": (name, data, "image/jpeg")})
+
+
+def _issue_id(cat, name):
+    return next(i["id"] for i in cat["issues"] if i["name"] == name)
+
+
+def test_photo_upload_is_validated():
+    w = World()
+    token = w.token()
+    assert _upload(w, "x" * 30).status_code == 404
+    assert _upload(w, token, b"<html>hi</html>", "p.jpg").status_code == 415
+    assert _upload(w, token, b"%PDF-1.4 ...", "p.jpg").status_code == 415
+    from app.models.maintenance import MAX_PHOTO_BYTES
+    assert _upload(w, token, JPEG + b"\x00" * MAX_PHOTO_BYTES).status_code == 413
+    assert _upload(w, token, PNG, "p.png").status_code == 201
+
+
+def test_photo_is_attached_to_the_item_and_served_to_members_only():
+    w = World()
+    token = w.token()
+    cat = w.catalog(token)
+    pid_issue = _upload(w, token).json()["id"]
+    pid_supply = _upload(w, token, PNG).json()["id"]
+    # Unattached photos are not readable even by the workspace
+    assert w.client("admin@a.com").get(f"/api/maintenance/photos/{pid_issue}").status_code == 404
+    res = w.submit(token, [
+        {"kind": "issue", "catalog_id": _issue_id(cat, "מזגן"), "note": "מטפטף", "photo_id": pid_issue},
+        {"kind": "supply", "catalog_id": _supply_id(cat, "חלב"), "photo_id": pid_supply},
+    ])
+    assert res.status_code == 201, res.text
+    admin = w.client("admin@a.com")
+    issue = admin.get("/api/maintenance/issues").json()[0]
+    assert issue["photo_id"] == pid_issue
+    entry = admin.get("/api/maintenance/shopping").json()[0]
+    assert entry["notes"] == [{"text": "", "photo_id": pid_supply, "reporter": "רחל", "at": entry["notes"][0]["at"]}]
+    got = admin.get(f"/api/maintenance/photos/{pid_issue}")
+    assert got.status_code == 200 and got.content == JPEG
+    assert got.headers["content-type"] == "image/jpeg"
+    assert got.headers["x-content-type-options"] == "nosniff"
+    assert w.client("admin@b.com").get(f"/api/maintenance/photos/{pid_issue}").status_code == 404
+    assert w.public.get(f"/api/maintenance/photos/{pid_issue}").status_code == 401
+
+
+def test_photo_can_not_be_reused_or_taken_from_another_workspace():
+    w = World()
+    token_a, token_b = w.token(), w.token("admin@b.com")
+    cat_a = w.catalog(token_a)
+    pid_b = _upload(w, token_b).json()["id"]
+    w.submit(token_a, [{"kind": "issue", "catalog_id": _issue_id(cat_a, "מזגן"), "photo_id": pid_b}])
+    assert w.client("admin@a.com").get("/api/maintenance/issues").json()[0]["photo_id"] is None
+    pid_a = _upload(w, token_a).json()["id"]
+    item = {"kind": "issue", "catalog_id": _issue_id(cat_a, "מדפסת"), "photo_id": pid_a}
+    w.submit(token_a, [item, item])
+    issues = [i for i in w.client("admin@a.com").get("/api/maintenance/issues").json() if i["title"] == "מדפסת"]
+    assert sorted(i["photo_id"] is None for i in issues) == [False, True]
+
+
+def test_photos_are_deleted_with_their_item():
+    w = World()
+    token = w.token()
+    cat = w.catalog(token)
+    pid_issue, pid_supply = _upload(w, token).json()["id"], _upload(w, token).json()["id"]
+    w.submit(token, [
+        {"kind": "issue", "catalog_id": _issue_id(cat, "מזגן"), "photo_id": pid_issue},
+        {"kind": "supply", "catalog_id": _supply_id(cat, "חלב"), "photo_id": pid_supply},
+    ])
+    admin = w.client("admin@a.com")
+    photos = lambda: {p[-1] for p in w.fake.store if p[0] == "maintenance_photos"}  # noqa: E731
+    assert photos() == {pid_issue, pid_supply}
+    admin.delete(f"/api/maintenance/issues/{admin.get('/api/maintenance/issues').json()[0]['id']}")
+    admin.post(f"/api/maintenance/shopping/{admin.get('/api/maintenance/shopping').json()[0]['id']}/purchased")
+    assert photos() == set()
+
+
+def test_abandoned_photos_are_cleaned_up():
+    from datetime import timedelta
+    from app.services import maintenance_store
+    w = World()
+    token = w.token()
+    old = _upload(w, token).json()["id"]
+    path = next(p for p in w.fake.store if p[0] == "maintenance_photos" and p[-1] == old)
+    w.fake.store[path]["created_at"] -= maintenance_store.ORPHAN_PHOTO_AGE + timedelta(minutes=1)
+    fresh = _upload(w, token).json()["id"]
+    assert {p[-1] for p in w.fake.store if p[0] == "maintenance_photos"} == {fresh}
+
+
+def test_photo_uploads_are_rate_limited():
+    w = World()
+    token = w.token()
+    lim = maintenance_router.limiters()["photo_ip"]
+    for _ in range(lim.limit):
+        assert _upload(w, token).status_code == 201
+    assert _upload(w, token).status_code == 429
+
+
+# ------------------------------------------------------------------ #
+# English names (the public page's English mode)                       #
+# ------------------------------------------------------------------ #
+
+
+def _catalog_en(w, token):
+    return w.public.get(f"/api/public/maintenance/{token}", params={"lang": "en"}).json()
+
+
+def _by_name(cat, name):
+    return next(i for i in cat["supplies"] + cat["issues"] if i["name"] == name)
+
+
+def _add_item(w, name, **extra):
+    res = w.client("admin@a.com").post("/api/maintenance/catalog", json={"kind": "supply", "name": name, **extra})
+    assert res.status_code == 201, res.text
+    return res.json()
+
+
+def test_default_items_have_built_in_english_names_without_ai():
+    w = World()
+    cat = _catalog_en(w, w.token())
+    assert _by_name(cat, "חלב")["name_en"] == "Milk"
+    assert _by_name(cat, "מזגן")["name_en"] == "Air conditioner"
+    assert all(i["name_en"] for i in cat["supplies"] + cat["issues"])
+    assert w.translated == []
+
+
+def test_custom_item_is_translated_once_and_cached():
+    from app.services import maintenance_translate
+    w = World()
+    token = w.token()
+    translator = app.dependency_overrides[get_name_translator]
+    app.dependency_overrides[get_name_translator] = lambda: None  # an item saved while there was no AI
+    _add_item(w, "במבה")
+    app.dependency_overrides[get_name_translator] = translator
+    assert _by_name(_catalog_en(w, token), "במבה")["name_en"] == "EN:במבה"
+    assert w.translated == [["במבה"]]
+    assert _by_name(_catalog_en(w, token), "במבה")["name_en"] == "EN:במבה"
+    assert w.translated == [["במבה"]]  # cached: no second call
+    w.public.get(f"/api/public/maintenance/{token}")  # Hebrew page: no translation work at all
+    assert w.translated == [["במבה"]]
+    assert maintenance_translate._in_flight == set()
+
+
+def test_admin_save_translates_in_the_background():
+    w = World()
+    item = _add_item(w, "במבה")
+    assert w.translated == [["במבה"]]
+    listed = next(i for i in w.client("admin@a.com").get("/api/maintenance/catalog").json() if i["id"] == item["id"])
+    assert listed["name_en"] == "" and listed["name_en_auto"] == "EN:במבה"
+
+
+def test_admin_english_name_wins_and_rename_retranslates():
+    w = World()
+    token = w.token()
+    admin = w.client("admin@a.com")
+    item = _add_item(w, "במבה", name_en="Bamba")
+    assert w.translated == []  # has an English name: nothing to translate
+    assert _by_name(_catalog_en(w, token), "במבה")["name_en"] == "Bamba"
+    admin.patch(f"/api/maintenance/catalog/{item['id']}", json={"name_en": ""})  # back to automatic
+    assert _by_name(_catalog_en(w, token), "במבה")["name_en"] == "EN:במבה"
+    admin.patch(f"/api/maintenance/catalog/{item['id']}", json={"name": "ביסלי"})
+    assert _by_name(_catalog_en(w, token), "ביסלי")["name_en"] == "EN:ביסלי"  # old translation not reused
+    assert admin.patch(f"/api/maintenance/catalog/{item['id']}", json={"name_en": "<b>Bisli</b>"}).json()["name_en"] == "Bisli"
+
+
+def test_failed_translation_falls_back_and_retries_later():
+    from app.services import maintenance_translate
+    w = World()
+    token = w.token()
+
+    def broken(names):
+        raise RuntimeError("AI down")
+
+    w.translate = broken
+    _add_item(w, "במבה")
+    assert _by_name(_catalog_en(w, token), "במבה")["name_en"] == ""  # the page shows the Hebrew name
+    calls = len(w.translated)
+    _catalog_en(w, token)
+    assert len(w.translated) == calls  # not retried on every load
+    for item in w.fake.store.values():
+        if item.get("name_en_failed_at"):
+            item["name_en_failed_at"] -= maintenance_translate.RETRY_AFTER
+    w.translate = lambda names: ["Bamba"] * len(names)
+    assert _by_name(_catalog_en(w, token), "במבה")["name_en"] == "Bamba"
+
+
+def test_unusable_translations_are_cleaned_or_dropped():
+    w = World()
+    token = w.token()
+    w.translate = lambda names: ["<script>x</script>Bamba " + "y" * 100 if n == "במבה" else "  " for n in names]
+    _add_item(w, "במבה")
+    _add_item(w, "ביסלי")
+    cat = _catalog_en(w, token)
+    assert _by_name(cat, "במבה")["name_en"].startswith("x Bamba") and "<" not in _by_name(cat, "במבה")["name_en"]
+    assert len(_by_name(cat, "במבה")["name_en"]) <= 40
+    assert _by_name(cat, "ביסלי")["name_en"] == ""
+
+
+def test_no_ai_key_means_hebrew_names_only():
+    w = World()
+    app.dependency_overrides[get_name_translator] = lambda: None
+    token = w.token()
+    _add_item(w, "במבה")
+    assert _by_name(_catalog_en(w, token), "במבה")["name_en"] == ""
+    assert _by_name(_catalog_en(w, token), "חלב")["name_en"] == "Milk"
+
+
+def test_gemini_translate_names_parses_the_reply():
+    import json as _json
+
+    import pytest
+    from app.services.gemini_service import GeminiParseError, GeminiService
+
+    svc = GeminiService.__new__(GeminiService)
+    sent = []
+    svc._call_with_retry = lambda contents, *a, **k: sent.append(contents) or _json.dumps({"translations": ["Bamba", 3]})
+    assert svc.translate_names(["במבה", "ביסלי"]) == ["Bamba", ""]
+    assert '["במבה", "ביסלי"]' in sent[0][0]
+    svc._call_with_retry = lambda *a, **k: _json.dumps({"translations": ["only one"]})
+    with pytest.raises(GeminiParseError):
+        svc.translate_names(["במבה", "ביסלי"])

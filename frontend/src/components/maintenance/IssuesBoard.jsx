@@ -3,6 +3,7 @@ import { Loader2, Save, Trash2, User } from 'lucide-react';
 import { apiErrorMessage, maintenanceApi } from '../../api/client';
 import { ISSUE_STATUSES, issueStatusStyle, officeLabel, officeTheme } from '../../constants/maintenance';
 import { timeAgo } from '../../utils/timeAgo';
+import ReportPhoto from './ReportPhoto';
 
 /* Colored stripe on the card's leading edge, by status */
 const STATUS_STRIPE = { 'לא טופל': 'border-s-rose-400', 'בטיפול': 'border-s-amber-400', 'טופל': 'border-s-emerald-400' };
@@ -82,11 +83,16 @@ function IssueCard({ issue, onChange, onError }) {
         </button>
       </div>
 
-      {issue.description ? (
-        <p className="text-sm text-gray-700 bg-gray-50 rounded-xl px-3 py-2 break-words">{issue.description}</p>
-      ) : (
-        <p className="text-xs text-gray-400">ללא תיאור</p>
-      )}
+      <div className="flex items-start gap-2">
+        <div className="flex-1 min-w-0">
+          {issue.description ? (
+            <p className="text-sm text-gray-700 bg-gray-50 rounded-xl px-3 py-2 break-words">{issue.description}</p>
+          ) : (
+            <p className="text-xs text-gray-400">ללא תיאור</p>
+          )}
+        </div>
+        {issue.photo_id && <ReportPhoto photoId={issue.photo_id} />}
+      </div>
 
       <div className="grid grid-cols-3 gap-1 bg-gray-50 rounded-xl p-1 ring-1 ring-gray-100" role="radiogroup" aria-label="סטטוס">
         {ISSUE_STATUSES.map((s) => (

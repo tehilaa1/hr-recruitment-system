@@ -13,6 +13,9 @@ Collections (all records carry ``owner_id`` = the workspace, like everywhere els
                                     the active shopping list: one document per item
                                     per office, so repeated reports merge into it
   maintenance_issues/{id}           one document per reported issue
+  maintenance_photos/{id}           a photo attached to a reported item (bytes in the
+                                    document). Uploaded before the report is sent, so it
+                                    starts unattached; unattached ones are cleaned up.
 """
 from __future__ import annotations
 
@@ -20,7 +23,7 @@ import hashlib
 import re
 import secrets
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from google.cloud.firestore_v1.base_query import FieldFilter
@@ -33,6 +36,8 @@ TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{20,100}$")
 MAX_NOTES_PER_ENTRY = 30
 MAX_REPORTERS_PER_ENTRY = 30
 MAX_CATALOG_ITEMS = 200
+# A photo not attached to a report within this time was abandoned
+ORPHAN_PHOTO_AGE = timedelta(hours=6)
 
 _EPOCH = datetime.min.replace(tzinfo=timezone.utc)
 # Serializes read-modify-write merges of shopping entries (single server process)
@@ -59,7 +64,8 @@ class MaintenanceStore:
     CATALOG = "maintenance_catalog"
     SHOPPING = "maintenance_shopping"
     ISSUES = "maintenance_issues"
-    COLLECTIONS = (CONFIG, LINKS, CATALOG, SHOPPING, ISSUES)
+    PHOTOS = "maintenance_photos"
+    COLLECTIONS = (CONFIG, LINKS, CATALOG, SHOPPING, ISSUES, PHOTOS)
 
     def __init__(self, client) -> None:
         self._db = client
@@ -177,7 +183,7 @@ class MaintenanceStore:
             None,
         )
 
-    def create_catalog_item(self, owner_id: str, kind: str, name: str, icon: str = "") -> dict:
+    def create_catalog_item(self, owner_id: str, kind: str, name: str, icon: str = "", name_en: str = "") -> dict:
         """Raises ValueError if the name already exists for that kind or the catalog is full."""
         existing = self.list_catalog(owner_id)
         if len(existing) >= MAX_CATALOG_ITEMS:
@@ -188,7 +194,7 @@ class MaintenanceStore:
         ref = self._db.collection(self.CATALOG).document()
         data = {
             OWNER_FIELD: check_owner_id(owner_id), "kind": kind, "name": name,
-            "icon": resolve_icon(icon, name, kind), "active": True,
+            "icon": resolve_icon(icon, name, kind), "name_en": name_en, "active": True,
             "order": max((i.get("order", 0) for i in existing), default=-1) + 1,
             "created_at": _now(),
         }
@@ -215,11 +221,29 @@ class MaintenanceStore:
         if "icon" in data or "name" in data:
             icon = data.get("icon", current.get("icon"))
             update["icon"] = resolve_icon(icon, update.get("name", current["name"]), current["kind"])
+        if "name_en" in data:
+            update["name_en"] = data["name_en"] or ""
         if "active" in data:
             update["active"] = bool(data["active"])
         if update:
             ref.update(update)
         return {"id": item_id, **current, **update}
+
+    def save_translations(self, owner_id: str, translations: dict[str, tuple[str, str]]) -> None:
+        """Cache machine translations: {item_id: (english name, the Hebrew name it translates)}."""
+        for item_id, (name_en, source) in translations.items():
+            ref = self._catalog_ref(item_id)
+            if self._owned(ref, owner_id) is not None:
+                ref.update({"name_en_auto": name_en, "name_en_auto_for": source,
+                            "name_en_failed_at": None, "name_en_failed_for": None})
+
+    def mark_translation_failed(self, owner_id: str, items: list[dict]) -> None:
+        """Remember a failed translation so the next page loads don't retry it right away."""
+        now = _now()
+        for item in items:
+            ref = self._catalog_ref(item["id"])
+            if self._owned(ref, owner_id) is not None:
+                ref.update({"name_en_failed_at": now, "name_en_failed_for": item.get("name")})
 
     def delete_catalog_item(self, owner_id: str, item_id: str) -> bool:
         ref = self._catalog_ref(item_id)
@@ -227,6 +251,60 @@ class MaintenanceStore:
             return False
         ref.delete()
         return True
+
+    # ------------------------------------------------------------------ #
+    # Photos                                                               #
+    # ------------------------------------------------------------------ #
+
+    def _photo_ref(self, photo_id: str):
+        return self._db.collection(self.PHOTOS).document(photo_id)
+
+    def save_photo(self, owner_id: str, content_type: str, data: bytes) -> str:
+        """Store an uploaded (already validated) photo, unattached. Returns its id."""
+        check_owner_id(owner_id)
+        self._delete_orphan_photos(owner_id)
+        ref = self._db.collection(self.PHOTOS).document()
+        ref.set({
+            OWNER_FIELD: owner_id, "content_type": content_type, "data": data,
+            "size": len(data), "attached": False, "created_at": _now(),
+        })
+        return ref.id
+
+    def get_photo(self, owner_id: str, photo_id: str) -> Optional[dict]:
+        """An attached photo of the workspace ({"content_type", "data"}), or None."""
+        snap = self._owned(self._photo_ref(photo_id), owner_id)
+        if snap is None:
+            return None
+        data = snap.to_dict()
+        if not data.get("attached"):
+            return None
+        return {"content_type": data["content_type"], "data": data["data"]}
+
+    def _attach_photo(self, owner_id: str, photo_id: Optional[str]) -> Optional[str]:
+        """Claim an uploaded photo for a report item: the id if it is this workspace's
+        and still unattached, else None (the item is saved without it)."""
+        if not photo_id:
+            return None
+        ref = self._photo_ref(photo_id)
+        snap = self._owned(ref, owner_id)
+        if snap is None or snap.to_dict().get("attached"):
+            return None
+        ref.update({"attached": True})
+        return photo_id
+
+    def _delete_photos(self, photo_ids) -> None:
+        for photo_id in {p for p in photo_ids if p}:
+            self._photo_ref(photo_id).delete()
+
+    def _delete_orphan_photos(self, owner_id: str) -> None:
+        """Photos uploaded but never sent with a report (the person left the page)."""
+        cutoff = _now() - ORPHAN_PHOTO_AGE
+        query = (self._db.collection(self.PHOTOS)
+                 .where(filter=FieldFilter(OWNER_FIELD, "==", owner_id))
+                 .where(filter=FieldFilter("attached", "==", False)))
+        for doc in query.stream():
+            if (doc.to_dict().get("created_at") or _EPOCH) < cutoff:
+                doc.reference.delete()
 
     # ------------------------------------------------------------------ #
     # Public reports                                                       #
@@ -249,14 +327,16 @@ class MaintenanceStore:
                 cat = by_name.get((item.kind, normalize_item_name(item.name)))
             name = cat["name"] if cat else item.name
             icon = cat.get("icon") if cat else resolve_icon(None, name, item.kind)
+            photo_id = self._attach_photo(owner_id, item.photo_id)
             if item.kind == "supply":
                 self._merge_supply(owner_id, report.office, name=name, icon=icon,
                                    catalog_id=cat["id"] if cat else None,
-                                   note=item.note, reporter=report.reporter_name)
+                                   note=item.note, photo_id=photo_id, reporter=report.reporter_name)
             else:
                 self._create_issue(owner_id, report.office, title=name, icon=icon,
                                    catalog_id=cat["id"] if cat else None,
-                                   description=item.note, reporter=report.reporter_name)
+                                   description=item.note, photo_id=photo_id,
+                                   reporter=report.reporter_name)
             saved += 1
         return saved
 
@@ -266,14 +346,18 @@ class MaintenanceStore:
         return f"{check_owner_id(owner_id)}__{office}__{digest}"
 
     def _merge_supply(self, owner_id: str, office: str, *, name: str, icon: str,
-                      catalog_id: Optional[str], note: str, reporter: str) -> None:
+                      catalog_id: Optional[str], note: str, reporter: str,
+                      photo_id: Optional[str] = None) -> None:
         if office not in OFFICES:
             raise ValueError(f"Unknown office {office!r}")
         ref = self._db.collection(self.SHOPPING).document(
             self._shopping_id(owner_id, office, catalog_id, name)
         )
         now = _now()
-        note_entry = [{"text": note, "reporter": reporter, "at": now}] if note else []
+        note_entry = (
+            [{"text": note, "photo_id": photo_id, "reporter": reporter, "at": now}]
+            if note or photo_id else []
+        )
         with _merge_lock:
             snap = ref.get()
             data = snap.to_dict() if snap.exists else None
@@ -290,20 +374,24 @@ class MaintenanceStore:
             reporters = list(data.get("reporters") or [])
             if reporter and reporter not in reporters:
                 reporters = (reporters + [reporter])[-MAX_REPORTERS_PER_ENTRY:]
+            notes = list(data.get("notes") or []) + note_entry
+            dropped, notes = notes[:-MAX_NOTES_PER_ENTRY], notes[-MAX_NOTES_PER_ENTRY:]
             ref.update({
                 "count": int(data.get("count") or 0) + 1,
                 "reporters": reporters,
-                "notes": (list(data.get("notes") or []) + note_entry)[-MAX_NOTES_PER_ENTRY:],
+                "notes": notes,
                 "last_reported_at": now,
             })
+        self._delete_photos(n.get("photo_id") for n in dropped)
 
     def _create_issue(self, owner_id: str, office: str, *, title: str, icon: str,
-                      catalog_id: Optional[str], description: str, reporter: str) -> None:
+                      catalog_id: Optional[str], description: str, reporter: str,
+                      photo_id: Optional[str] = None) -> None:
         now = _now()
         self._db.collection(self.ISSUES).document().set({
             OWNER_FIELD: owner_id, "office": office, "title": title, "icon": icon,
             "catalog_id": catalog_id, "is_custom": catalog_id is None,
-            "description": description, "reporter": reporter,
+            "description": description, "photo_id": photo_id, "reporter": reporter,
             "status": "לא טופל", "admin_note": "", "created_at": now, "updated_at": now,
         })
 
@@ -318,9 +406,11 @@ class MaintenanceStore:
     def mark_purchased(self, owner_id: str, entry_id: str) -> bool:
         ref = self._db.collection(self.SHOPPING).document(entry_id)
         with _merge_lock:
-            if self._owned(ref, owner_id) is None:
+            snap = self._owned(ref, owner_id)
+            if snap is None:
                 return False
             ref.delete()
+        self._delete_photos(n.get("photo_id") for n in snap.to_dict().get("notes") or [])
         return True
 
     def mark_all_purchased(self, owner_id: str, office: Optional[str] = None) -> int:
@@ -331,6 +421,7 @@ class MaintenanceStore:
                 if office and item.get("office") != office:
                     continue
                 self._db.collection(self.SHOPPING).document(item["id"]).delete()
+                self._delete_photos(n.get("photo_id") for n in item.get("notes") or [])
                 cleared += 1
         return cleared
 
@@ -354,10 +445,12 @@ class MaintenanceStore:
                 merged["reporters"] = list(dict.fromkeys(
                     (other.get("reporters") or []) + (data.get("reporters") or [])
                 ))[-MAX_REPORTERS_PER_ENTRY:]
-                merged["notes"] = sorted(
+                all_notes = sorted(
                     (other.get("notes") or []) + (data.get("notes") or []),
                     key=lambda n: n.get("at") or _EPOCH,
-                )[-MAX_NOTES_PER_ENTRY:]
+                )
+                merged["notes"] = all_notes[-MAX_NOTES_PER_ENTRY:]
+                self._delete_photos(n.get("photo_id") for n in all_notes[:-MAX_NOTES_PER_ENTRY])
                 merged["first_reported_at"] = min(
                     other.get("first_reported_at") or _now(), data.get("first_reported_at") or _now())
                 merged["last_reported_at"] = max(
@@ -393,9 +486,11 @@ class MaintenanceStore:
 
     def delete_issue(self, owner_id: str, issue_id: str) -> bool:
         ref = self._db.collection(self.ISSUES).document(issue_id)
-        if self._owned(ref, owner_id) is None:
+        snap = self._owned(ref, owner_id)
+        if snap is None:
             return False
         ref.delete()
+        self._delete_photos([snap.to_dict().get("photo_id")])
         return True
 
     # ------------------------------------------------------------------ #

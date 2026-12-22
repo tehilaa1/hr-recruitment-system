@@ -20,6 +20,9 @@ MAX_NAME_LENGTH = 40         # a catalog item name
 MAX_REPORTER_LENGTH = 40
 MAX_ITEMS_PER_REPORT = 20
 MAX_ADMIN_NOTE_LENGTH = 500
+# One photo per reported item, compressed in the browser first. Stored as a single
+# Firestore document, so it must stay well under the 1 MiB document limit.
+MAX_PHOTO_BYTES = 700 * 1024
 
 # Two fixed offices. Keys are stored; labels are for display.
 # Must match OFFICES in frontend/src/constants/maintenance.js
@@ -84,6 +87,7 @@ class _Strict(BaseModel):
 class PublicCatalogItem(BaseModel):
     id: str
     name: str
+    name_en: str = ""  # "" = no English name (yet): the page shows the Hebrew one
     icon: str
 
 
@@ -100,6 +104,8 @@ class PublicReportItem(_Strict):
     catalog_id: Optional[DocId] = None   # a catalog button, or ...
     name: CleanText(MAX_TEXT_LENGTH) = ""  # ... free text ("פריט חדש / אחר")
     note: CleanText(MAX_TEXT_LENGTH) = ""
+    # From POST /{token}/photos. The server checks it belongs to this workspace and is unused.
+    photo_id: Optional[DocId] = None
 
     @model_validator(mode="after")
     def _catalog_or_name(self):
@@ -126,6 +132,10 @@ class PublicReport(_Strict):
 
 class PublicReportResult(BaseModel):
     received: int
+
+
+class PublicPhotoResult(BaseModel):
+    id: str
 
 
 # ------------------------------------------------------------------ #
@@ -157,6 +167,8 @@ class CatalogItem(BaseModel):
     id: str
     kind: Kind
     name: str
+    name_en: str = ""       # typed by an admin ("" = use the automatic translation)
+    name_en_auto: str = ""  # the automatic translation of the current name, if there is one
     icon: str
     active: bool = True
     created_at: Optional[datetime] = None
@@ -165,6 +177,7 @@ class CatalogItem(BaseModel):
 class CatalogItemCreate(_Strict):
     kind: Kind
     name: CleanText(MAX_NAME_LENGTH)
+    name_en: CleanText(MAX_NAME_LENGTH) = ""
     icon: str = Field("", max_length=16)  # "" = choose automatically by the name
 
     @model_validator(mode="after")
@@ -176,6 +189,7 @@ class CatalogItemCreate(_Strict):
 
 class CatalogItemUpdate(_Strict):
     name: Optional[CleanText(MAX_NAME_LENGTH)] = None
+    name_en: Optional[CleanText(MAX_NAME_LENGTH)] = None  # "" clears it (back to automatic)
     icon: Optional[str] = Field(None, max_length=16)
     active: Optional[bool] = None
 
@@ -187,7 +201,8 @@ class CatalogItemUpdate(_Strict):
 
 
 class ReportNote(BaseModel):
-    text: str
+    text: str = ""
+    photo_id: Optional[str] = None
     reporter: str = ""
     at: Optional[datetime] = None
 
@@ -217,6 +232,7 @@ class Issue(BaseModel):
     catalog_id: Optional[str] = None
     is_custom: bool = False
     description: str = ""
+    photo_id: Optional[str] = None
     reporter: str = ""
     status: IssueStatus = "לא טופל"
     admin_note: str = ""

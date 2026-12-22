@@ -3,6 +3,7 @@ import { BookmarkPlus, Check, CheckCheck, ClipboardCopy, Loader2, MessageSquare,
 import { apiErrorMessage, maintenanceApi } from '../../api/client';
 import { OFFICES, officeLabel, officeTheme } from '../../constants/maintenance';
 import { timeAgo } from '../../utils/timeAgo';
+import ReportPhoto from './ReportPhoto';
 
 function EntryRow({ entry, onPurchased, onAddToCatalog, busy }) {
   return (
@@ -39,10 +40,11 @@ function EntryRow({ entry, onPurchased, onAddToCatalog, busy }) {
             {entry.notes.map((n, i) => (
               <li key={i} className="flex items-start gap-1.5 text-xs text-gray-700 bg-amber-50 rounded-lg px-2 py-1">
                 <MessageSquare className="h-3 w-3 mt-0.5 text-amber-500 flex-shrink-0" />
-                <span className="break-words">
-                  {n.text}
+                <span className="flex-1 min-w-0 break-words">
+                  {n.text || (n.photo_id && <span className="text-gray-500">צורפה תמונה</span>)}
                   {n.reporter && <span className="text-gray-400"> — {n.reporter}</span>}
                 </span>
+                {n.photo_id && <ReportPhoto photoId={n.photo_id} size="h-10 w-10" />}
               </li>
             ))}
           </ul>
@@ -81,7 +83,7 @@ const listAsText = (entries) =>
     const items = entries.filter((e) => e.office === o.key);
     if (!items.length) return '';
     const lines = items.map((e) => {
-      const notes = e.notes.map((n) => n.text).join('; ');
+      const notes = e.notes.map((n) => n.text).filter(Boolean).join('; ');
       return `• ${e.name}${e.count > 1 ? ` (×${e.count})` : ''}${notes ? ` — ${notes}` : ''}`;
     });
     return `🛒 ${o.label}:\n${lines.join('\n')}`;

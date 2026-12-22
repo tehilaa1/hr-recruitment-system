@@ -170,14 +170,21 @@ export const maintenanceApi = {
   listIssues: () => http.get('/api/maintenance/issues'),
   updateIssue: (id, data) => http.patch(`/api/maintenance/issues/${id}`, data),
   removeIssue: (id) => http.delete(`/api/maintenance/issues/${id}`),
+  photo: (id) => http.get(`/api/maintenance/photos/${id}`, { responseType: 'blob' }),
 };
 
 /* Office maintenance — the public report page (no login). A separate axios
    instance: never sends the signed-in user's token, never signs anyone out. */
 const publicHttp = axios.create({ baseURL: BASE_URL });
 export const publicMaintenanceApi = {
-  catalog: (token) => publicHttp.get(`/api/public/maintenance/${encodeURIComponent(token)}`),
+  catalog: (token, lang = 'he') =>
+    publicHttp.get(`/api/public/maintenance/${encodeURIComponent(token)}`, { params: lang === 'en' ? { lang } : {} }),
   submit: (token, data) => publicHttp.post(`/api/public/maintenance/${encodeURIComponent(token)}/reports`, data),
+  uploadPhoto: (token, blob) => {
+    const form = new FormData();
+    form.append('file', blob, 'photo.jpg');
+    return publicHttp.post(`/api/public/maintenance/${encodeURIComponent(token)}/photos`, form);
+  },
 };
 
 /* Turn a FastAPI error response into a readable message */

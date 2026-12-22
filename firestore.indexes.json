@@ -5,9 +5,20 @@
       "collectionGroup": "candidates",
       "fieldPath": "owner_id",
       "indexes": [
-        { "order": "ASCENDING", "queryScope": "COLLECTION" },
-        { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
+        {
+          "order": "ASCENDING",
+          "queryScope": "COLLECTION"
+        },
+        {
+          "order": "ASCENDING",
+          "queryScope": "COLLECTION_GROUP"
+        }
       ]
+    },
+    {
+      "collectionGroup": "maintenance_photos",
+      "fieldPath": "data",
+      "indexes": []
     }
   ]
 }
